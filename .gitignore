@@ -221,3 +221,33 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Bohrium competition credentials and private files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+credentials.json
+token.json
+tokens.json
+secrets.json
+config.local.*
+.netrc
+.npmrc
+.cptr/
+.playground/
+.bohrium/
+private/
+logs/
+traces/
+*.jsonl
+*.log
+cookies.json
+auth.json
+__pycache__/
+.venv/
+node_modules/
+
