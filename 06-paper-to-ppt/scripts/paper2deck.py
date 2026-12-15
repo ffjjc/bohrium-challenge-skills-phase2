@@ -24,6 +24,7 @@ try:
 except Exception:
     pass
 PY = sys.executable
+_END = None
 
 
 def call(script, *args, timeout=None):
@@ -31,6 +32,14 @@ def call(script, *args, timeout=None):
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     t0 = time.time()
+    if _END is not None:
+        left = _END - time.time()
+        if left <= 0:
+            return {"cmd": cmd, "exit": 124, "seconds": 0.0, "stdout": "",
+                    "stderr": "deadline exceeded before stage"}
+        timeout = left if timeout is None else min(timeout, left)
+    if timeout is None or timeout <= 0:
+        timeout = 300
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            timeout=max(1, timeout) if timeout else None, env=env)
@@ -78,9 +87,21 @@ def defaults(args):
         cc_path = os.path.join(work, "case_contract.json")
         if os.path.isfile(cc_path):
             cc = json.load(open(cc_path, encoding="utf-8"))
-            tpl = [f["path"] for f in cc.get("files", [])
-                   if f.get("ext") in (".pptx", ".potx") and f.get("exists")]
-            template = tpl[0] if tpl else None
+            files = cc.get("files", [])
+            tpl = [f["path"] for f in files if f.get("ext") in (".pptx", ".potx") and f.get("exists")]
+            # when editing an existing deck, the real starting deck wins over
+            # any separate template file declared in the same case.
+            mode = "new"
+            if os.path.isfile(plan):
+                try:
+                    mode = json.load(open(plan, encoding="utf-8")).get("mode", "new")
+                except Exception:
+                    mode = "new"
+            start = [f["path"] for f in files if f.get("concept") == "starting_deck" and f.get("exists")]
+            if mode == "edit" and start:
+                template = start[0]
+            else:
+                template = tpl[0] if tpl else None
     return plan, claims, template
 
 
@@ -146,8 +167,20 @@ def run_stage(name, args):
                  "--evidence-map", os.path.join(work, "evidence_map.json"))
     elif name == "finalize":
         data = args.data or os.path.join(work, "result_data.json")
+        artifacts = work
+        out_dir = getattr(args, "output_dir", None)
+        if out_dir and os.path.abspath(out_dir) != os.path.abspath(work):
+            import shutil
+            os.makedirs(out_dir, exist_ok=True)
+            artifacts = out_dir
+            for name, src in (("deck.pptx", os.path.join(work, args.deck_name or "deck.pptx")),
+                              ("deck.pdf", os.path.join(work, "deck.pdf")),
+                              ("evidence_map.json", os.path.join(work, "evidence_map.json"))):
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(out_dir, name))
         r = call("finalize_result.py", "--case-contract", os.path.join(work, "case_contract.json"),
-                 "--artifacts", work, "--data", data, "--out", os.path.join(work, "result.json"))
+                 "--artifacts", artifacts, "--data", data,
+                 "--out", os.path.join(artifacts, "result.json"))
     else:
         raise SystemExit("unknown stage: %s" % name)
     return r
@@ -173,6 +206,7 @@ def main():
         q.add_argument("--deck-name", default=None)
         q.add_argument("--deadline", type=int, default=900)
         q.add_argument("--timeout", type=int, default=300)
+        q.add_argument("--output-dir", default=None)
         if name == "run":
             q.add_argument("--case", default=None)
             q.add_argument("--resources", default=None)
@@ -185,6 +219,8 @@ def main():
                           "steps": [x[0] for x in s["steps"]]}, ensure_ascii=False))
         return
     if args.cmd == "run":
+        global _END
+        _END = started + args.deadline
         os.makedirs(args.work, exist_ok=True)
         log = {"schema": "paper2deck/run-log/v1", "stages": {}, "stopped_at": None, "reason": None}
         if args.case:

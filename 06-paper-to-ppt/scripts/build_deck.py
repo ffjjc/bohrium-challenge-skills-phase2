@@ -14,7 +14,29 @@ from deckio import Builder, Template, read_slide_texts, read_notes, NS_A, NS_P  
 EMU_IN = 914400
 
 
-def fit(box, img_w, img_h, pad=0.92):
+def structured_notes(s, base=None):
+    """Speaker notes: explanation, transition, key terms, limits and timing."""
+    parts = []
+    if s.get("core_message"):
+        parts.append(str(s.get("core_message")))
+    core = s.get("notes") or base
+    if core:
+        parts.append(str(core))
+    if s.get("explanation"):
+        parts.append("讲解: " + str(s.get("explanation")))
+    if s.get("transition"):
+        parts.append("过渡: " + str(s.get("transition")))
+    kt = s.get("key_terms")
+    if kt:
+        parts.append("关键术语: " + ("；".join(kt) if isinstance(kt, list) else str(kt)))
+    if s.get("uncertainty"):
+        parts.append("边界/不确定: " + str(s.get("uncertainty")))
+    if s.get("speaking_seconds"):
+        parts.append("建议讲解时间: %ss" % s.get("speaking_seconds"))
+    return "\n".join(parts) if parts else None
+
+
+def fit(box, img_w, img_h, pad=0.96):
     """Fit an image inside a box (EMU), preserving aspect ratio, centred."""
     x, y, cx, cy = box
     scale = min(cx * pad / img_w, cy * pad / img_h)
@@ -108,7 +130,7 @@ def main():
     for ed in plan.get("edit_existing", []):
         b.replace_slide_text(ed["slide"] - 1, title=ed.get("title"), body_lines=ed.get("body"))
         b.add_notes_to_slide(ed["slide"] - 1,
-                             ed.get("notes") or "本页已按新证据改写；数值以原文为准。")
+                             structured_notes(ed) or "本页已按新证据改写；数值以原文为准。")
 
     # 1b) preserved slides get an explicit note when they have none, so the
     # deck-level notes coverage reflects what was and was not rewritten.
@@ -128,7 +150,7 @@ def main():
             ins = ins + inserted
             inserted += 1
         role = s.get("role", "content")
-        notes = s.get("notes")
+        notes = structured_notes(s)
         if role == "title":
             lay = pick_title_layout(t)
             b.add_slide(lay, title=s.get("title"), subtitle=s.get("subtitle"), notes=notes,
@@ -202,6 +224,11 @@ def main():
     out = b.save(args.out)
     slides = read_slide_texts(out)
     notes = read_notes(out)
+    secs = [s.get("speaking_seconds") for s in plan.get("slides", [])] + \
+           [e.get("speaking_seconds") for e in plan.get("edit_existing", [])]
+    secs = [x for x in secs if isinstance(x, (int, float))]
+    target = plan.get("duration_minutes")
+    target_s = int(target * 60) if isinstance(target, (int, float)) else None
     manifest = {
         "schema": "paper2deck/build-manifest/v1",
         "deck": os.path.abspath(out),
@@ -212,6 +239,9 @@ def main():
         "slides": [{"index": i + 1, "texts": slides[i][:12]} for i in range(len(slides))],
         "built": built,
         "notes_parts": len(notes),
+        "speaking_seconds_total": sum(secs) if secs else None,
+        "duration_target_seconds": target_s,
+        "timing_ok": (abs(sum(secs) - target_s) <= max(30, 0.1 * target_s) if secs and target_s else None),
         "changes": b.changes,
     }
     if args.manifest:

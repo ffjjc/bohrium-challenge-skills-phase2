@@ -33,4 +33,4 @@ examples/minimal-example.md  完整示例
 assets/notesMaster.xml       模板缺备注母版时的兜底部件
 ```
 
-版本 V1.1.1（2026-12-15）。运行环境与限制见 `SUBMISSION.md`。
+版本 V1.2.0（2026-12-15）。运行环境与限制见 `SUBMISSION.md`。

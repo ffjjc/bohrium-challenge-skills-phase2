@@ -15,10 +15,20 @@ Not a proof of scientific truth. It combines:
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import re
 import sys
+
+
+def review_fingerprint(text, eids, limitations):
+    """Bind a review to the exact claim, evidence id set and limitations."""
+    h = hashlib.sha256()
+    h.update(" ".join(str(text or "").split()).encode("utf-8"))
+    h.update(b"\nE:" + ",".join(sorted(str(x) for x in eids or [])).encode("utf-8"))
+    h.update(b"\nL:" + " ".join(str(limitations or "").split()).encode("utf-8"))
+    return h.hexdigest()
 
 NUM_RE = re.compile(
     r"(?<![\w-])(\d+(?:\.\d+)?)\s*(mmol g-1 h-1|mmol g-1|W/\(m·K\)|W m-1 K-1|W/m·K|W/mK|mAh/cm2|mA/cm2|g/cm3|"
@@ -217,13 +227,24 @@ def check(claims, evidence, require_review=True):
                 issues.append({"level": "P0", "code": "semantic_not_supported",
                                "detail": "%s: evidence does not support the claim" % cid})
             elif verdict == "unverifiable":
-                issues.append({"level": "P1", "code": "semantic_unverifiable",
+                issues.append({"level": "P0", "code": "semantic_unverifiable",
                                "detail": "%s: support cannot be reliably judged" % cid})
                 claim_status = "unverifiable"
             elif verdict == "partial":
                 issues.append({"level": "P1", "code": "semantic_partial_support",
                                "detail": "%s: only part of the claim is supported" % cid})
                 claim_status = "partial"
+            # review must be bound to the current claim text, evidence id set
+            # and limitations; any change invalidates the earlier verdict.
+            cur_fp = review_fingerprint(text, eids, c.get("limitations"))
+            old_fp = review.get("reviewed_claim_sha256")
+            old_eids = review.get("reviewed_evidence_ids")
+            if not old_fp or old_eids is None:
+                issues.append({"level": "P0", "code": "semantic_review_unbound",
+                               "detail": "%s: review has no claim/evidence fingerprint" % cid})
+            elif old_fp != cur_fp or sorted(old_eids) != sorted(eids):
+                issues.append({"level": "P0", "code": "semantic_review_stale",
+                               "detail": "%s: claim text, evidence ids or limitations changed after review" % cid})
             quotes = review.get("quotes") or []
             flat_blob = _flat(blob).lower()
             bad_q = [q for q in quotes if q and _flat(q).lower()[:-1] not in flat_blob and _flat(q).lower() not in flat_blob]

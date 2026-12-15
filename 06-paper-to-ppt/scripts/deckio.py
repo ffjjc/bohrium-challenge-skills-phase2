@@ -455,10 +455,12 @@ class Builder:
             tcs = []
             for c_i, cell in enumerate(row):
                 bold = ' b="1"' if r_i == 0 else ""
+                fill = '<a:solidFill><a:srgbClr val="DCE6F1"/></a:solidFill>' if r_i == 0 else ""
+                tcpr = '<a:tcPr marL="54864" marR="54864" marT="27432" marB="27432" anchor="ctr">%s</a:tcPr>' % fill
                 tcs.append(
                     '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r>'
                     '<a:rPr lang="zh-CN" altLang="en-US" sz="%d"%s dirty="0"/><a:t>%s</a:t>'
-                    '</a:r></a:p></a:txBody><a:tcPr/></a:tc>' % (font_size * 100, bold, _esc(cell)))
+                    '</a:r></a:p></a:txBody>%s</a:tc>' % (font_size * 100, bold, _esc(cell), tcpr))
             trs.append('<a:tr h="%d">%s</a:tr>' % (row_h_emu, "".join(tcs)))
         cx = sum(widths_emu)
         cy = row_h_emu * len(rows)

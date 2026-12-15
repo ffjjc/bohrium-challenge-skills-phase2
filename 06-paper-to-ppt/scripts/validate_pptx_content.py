@@ -51,6 +51,77 @@ def extract(z, part):
     return " ".join(texts), charts
 
 
+def extract_tables(z, part):
+    """Real native table rows/cells from a slide part."""
+    root = ET.fromstring(z.read(part))
+    tables = []
+    for gf in root.iter("{%s}graphicFrame" % NS_P):
+        tbl = gf.find(".//{%s}tbl" % NS_A)
+        if tbl is None:
+            continue
+        rows = []
+        for tr in tbl.findall("{%s}tr" % NS_A):
+            cells = []
+            for tc in tr.findall("{%s}tc" % NS_A):
+                cells.append(" ".join((t.text or "").strip() for t in tc.iter("{%s}t" % NS_A)).strip())
+            rows.append(cells)
+        tables.append(rows)
+    return tables
+
+
+def norm_cell(s):
+    return " ".join(str(s or "").replace("\u00a0", " ").split()).lower()
+
+
+def chart_parts_for(z, slide_part):
+    """Resolve real chart parts through the slide relationship file."""
+    rels = "ppt/slides/_rels/%s.rels" % os.path.basename(slide_part)
+    out = []
+    if rels not in z.namelist():
+        return out
+    for rel in ET.fromstring(z.read(rels)):
+        typ = rel.get("Type") or ""
+        if typ.endswith("/chart"):
+            tgt = rel.get("Target") or ""
+            p = os.path.normpath(os.path.join("ppt/slides", tgt)).replace("\\", "/")
+            if p in z.namelist():
+                out.append(p)
+    return out
+
+
+def read_chart(z, part):
+    root = ET.fromstring(z.read(part))
+    series = []
+    for ser in root.iter("{%s}ser" % NS_C):
+        name = None
+        tx = ser.find("{%s}tx" % NS_C)
+        if tx is not None:
+            v = tx.find(".//{%s}v" % NS_C)
+            if v is not None and v.text:
+                name = v.text
+        cats = []
+        cat = ser.find("{%s}cat" % NS_C)
+        if cat is not None:
+            for pt in cat.iter("{%s}pt" % NS_C):
+                v = pt.find("{%s}v" % NS_C)
+                cats.append(v.text if v is not None and v.text is not None else "")
+        vals = []
+        val = ser.find("{%s}val" % NS_C)
+        if val is not None:
+            for pt in val.iter("{%s}pt" % NS_C):
+                v = pt.find("{%s}v" % NS_C)
+                vals.append(v.text if v is not None and v.text is not None else "")
+        series.append({"name": name, "categories": cats, "values": vals})
+    return series
+
+
+def norm_num(s):
+    try:
+        return round(float(str(s).replace(",", "")), 4)
+    except (TypeError, ValueError):
+        return str(s).strip()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--pptx", required=True)
@@ -114,19 +185,36 @@ def main():
     z = zipfile.ZipFile(args.pptx)
     parts = slide_parts(z)
     slide_text = {}
+    slide_tables = {}
+    slide_charts = {}
     for i, part in enumerate(parts, 1):
         txt, charts = extract(z, part)
         slide_text[i] = txt
+        slide_tables[i] = extract_tables(z, part)
+        chart_series = []
+        for cp in chart_parts_for(z, part):
+            chart_series.extend(read_chart(z, cp))
+        slide_charts[i] = chart_series
         nums, vals, linked = linked_nums(i)
         for n, u in NUM_RE.findall(txt):
             if (n.replace(",", ""), norm_unit(u)) not in nums:
-                issues.append({"level": "P0", "code": "pptx_number_not_in_evidence",
-                               "detail": "slide %d shows %s%s not in %s evidence" % (
-                                   i, n, u, "linked" if linked else "any")})
-        for cv in charts:
-            if cv.replace(",", "") not in vals and not re.fullmatch(r"\d", cv):
-                issues.append({"level": "P0", "code": "pptx_chart_value_not_in_evidence",
-                               "detail": "slide %d chart value %s not in linked evidence" % (i, cv)})
+                if not linked:
+                    issues.append({"level": "P0", "code": "slide_number_without_linked_evidence",
+                                   "detail": "slide %d shows %s%s but has no linked evidence" % (i, n, u)})
+                else:
+                    issues.append({"level": "P0", "code": "pptx_number_not_in_evidence",
+                                   "detail": "slide %d shows %s%s not in linked evidence" % (i, n, u)})
+        for ser in chart_series:
+            for cv in ser.get("values", []):
+                vv = str(cv).replace(",", "")
+                if vv and vv not in vals:
+                    try:
+                        in_vals = any(abs(float(vv) - float(v)) < 1e-6 for v in vals if str(v).replace(",", "").replace(".", "", 1).isdigit())
+                    except ValueError:
+                        in_vals = False
+                    if not in_vals and not re.fullmatch(r"\d", vv):
+                        issues.append({"level": "P0", "code": "pptx_chart_value_not_in_evidence",
+                                       "detail": "slide %d chart value %s not in linked evidence" % (i, cv)})
 
     by_slide = {}
     for c in claims:
@@ -141,6 +229,97 @@ def main():
             if slides and not hit:
                 issues.append({"level": "P0", "code": "claim_value_missing_in_slide",
                                "detail": "%s value %s not found on slides %s" % (c.get("claim_id"), val, slides)})
+
+    # native table cell attribution: every displayed data cell must equal the
+    # reviewed table_rows value at the same row/column key (swaps fail)
+    for c in claims:
+        rows_spec = c.get("table_rows")
+        if not rows_spec:
+            continue
+        cols = [col.get("name") for col in (c.get("table_columns") or []) if col.get("name")]
+        for s in c.get("slides", []) or []:
+            try:
+                si = int(s)
+            except (TypeError, ValueError):
+                continue
+            tables = slide_tables.get(si) or []
+            if not tables:
+                issues.append({"level": "P0", "code": "table_missing",
+                               "detail": "claim %s expects a native table on slide %d" % (c.get("claim_id"), si)})
+                continue
+            tbl = tables[0]
+            if rows_spec and not cols:
+                cols = list(rows_spec[0].keys())
+            if len(tbl) < 1:
+                issues.append({"level": "P0", "code": "table_shape_mismatch",
+                               "detail": "slide %d table is empty" % si})
+                continue
+            header = [norm_cell(x) for x in tbl[0]]
+            if cols and len(header) < len(cols):
+                issues.append({"level": "P0", "code": "table_shape_mismatch",
+                               "detail": "slide %d has %d columns, reviewed facts need %d" % (si, len(header), len(cols))})
+            # column order follows the plan/table_columns declaration; when the
+            # header names match exactly this is equivalent, otherwise position
+            # is still the only faithful mapping and swaps are caught by cell compare.
+            if len(tbl) < len(rows_spec) + 1:
+                issues.append({"level": "P0", "code": "table_row_missing",
+                               "detail": "slide %d has %d rows, expected %d data rows" % (si, len(tbl) - 1, len(rows_spec))})
+            col_idx = []
+            for j, cn in enumerate(cols):
+                if norm_cell(cn) in header:
+                    col_idx.append(header.index(norm_cell(cn)))
+                else:
+                    col_idx.append(j)
+            for r_i, exp in enumerate(rows_spec):
+                if r_i + 1 >= len(tbl):
+                    break
+                actual = tbl[r_i + 1]
+                for j, cn in enumerate(cols):
+                    if j >= len(col_idx):
+                        continue
+                    a = actual[col_idx[j]] if col_idx[j] < len(actual) else ""
+                    e = exp.get(cn)
+                    if norm_cell(a) != norm_cell(e):
+                        issues.append({"level": "P0", "code": "table_cell_mismatch",
+                                       "detail": "slide %d row %d col %s: slide has %r, reviewed facts say %r" % (
+                                           si, r_i + 1, cn, a, e)})
+            row_sets_ok = len(tbl) == len(rows_spec) + 1
+
+    # native chart series/category attribution via real chart parts
+    for c in claims:
+        cs_spec = c.get("chart_series")
+        if not cs_spec:
+            continue
+        for s in c.get("slides", []) or []:
+            try:
+                si = int(s)
+            except (TypeError, ValueError):
+                continue
+            charts = slide_charts.get(si) or []
+            if not charts:
+                issues.append({"level": "P0", "code": "chart_missing",
+                               "detail": "claim %s expects a native chart on slide %d" % (c.get("claim_id"), si)})
+                continue
+            for exp_ser in cs_spec:
+                match = None
+                for ser in charts:
+                    if norm_cell(ser.get("name")) == norm_cell(exp_ser.get("name")):
+                        match = ser
+                        break
+                if match is None:
+                    issues.append({"level": "P0", "code": "pptx_chart_series_mismatch",
+                                   "detail": "slide %d missing series %r (present=%s)" % (
+                                       si, exp_ser.get("name"), [x.get("name") for x in charts])})
+                    continue
+                if [norm_cell(x) for x in match.get("categories", [])] != [norm_cell(x) for x in exp_ser.get("categories", [])]:
+                    issues.append({"level": "P0", "code": "pptx_chart_series_mismatch",
+                                   "detail": "slide %d series %r categories differ" % (si, exp_ser.get("name"))})
+                ev = [norm_num(x) for x in exp_ser.get("values", [])]
+                av = [norm_num(x) for x in match.get("values", [])]
+                if ev != av:
+                    issues.append({"level": "P0", "code": "pptx_chart_series_mismatch",
+                                   "detail": "slide %d series %r values differ: slide=%s facts=%s" % (
+                                       si, exp_ser.get("name"), av, ev)})
 
     # note relationship integrity and content
     notes_parts = [n for n in z.namelist() if re.match(r"ppt/notesSlides/notesSlide\d+\.xml$", n)]
