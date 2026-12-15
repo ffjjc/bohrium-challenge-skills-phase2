@@ -1,0 +1,65 @@
+{
+  "schema": "scislideguard/defaults/v1",
+  "version": "V1.0",
+  "budget": {
+    "wall_clock_seconds_total": 900,
+    "wall_clock_target_seconds": 780,
+    "reserve_seconds": 120,
+    "model_requests_max": 64,
+    "model_requests_target": 40,
+    "stage_soft_limits_seconds": {
+      "contract_and_probe": 40,
+      "evidence": 180,
+      "template_and_plan": 100,
+      "generate_or_edit": 220,
+      "render_and_validate": 160,
+      "fix_and_finalize": 80
+    }
+  },
+  "limits": {
+    "max_repair_rounds": 2,
+    "max_slides_hard": 40,
+    "max_evidence_records": 400,
+    "max_quote_chars": 320,
+    "max_numeric_deviation_relative": 1e-9,
+    "text_overflow_tolerance": 1.02,
+    "bounds_tolerance_emu": 9144,
+    "occlusion_overlap_ratio": 0.60,
+    "aspect_distortion_tolerance": 0.02,
+    "min_title_top_ratio": 0.35
+  },
+  "render": {
+    "preferred_backends": ["powerpoint_com", "libreoffice"],
+    "png_dpi": 110,
+    "export_pdf": true,
+    "export_png_per_slide": true
+  },
+  "science": {
+    "numeric_tolerance_relative": 0.0,
+    "allowed_unit_conversions": [
+      {"from": "%", "to": "fraction", "factor": 0.01},
+      {"from": "fraction", "to": "%", "factor": 100.0},
+      {"from": "mM", "to": "M", "factor": 0.001},
+      {"from": "uM", "to": "M", "factor": 0.000001},
+      {"from": "nM", "to": "M", "factor": 1e-09},
+      {"from": "kPa", "to": "Pa", "factor": 1000.0},
+      {"from": "MPa", "to": "Pa", "factor": 1000000.0},
+      {"from": "GPa", "to": "Pa", "factor": 1000000000.0},
+      {"from": "nm", "to": "m", "factor": 1e-09},
+      {"from": "um", "to": "m", "factor": 1e-06},
+      {"from": "mm", "to": "m", "factor": 0.001},
+      {"from": "h", "to": "s", "factor": 3600.0},
+      {"from": "min", "to": "s", "factor": 60.0}
+    ]
+  },
+  "layout_selection": {
+    "assume_fixed_layout_order": false,
+    "prefer_placeholder_types": ["TITLE", "CENTER_TITLE", "BODY", "OBJECT", "PICTURE", "TABLE", "CHART"],
+    "min_body_area_ratio": 0.15
+  },
+  "contract": {
+    "allow_additional_fields_when_unspecified": true,
+    "unresolved_field_value": null,
+    "record_unresolved_in_result": true
+  }
+}

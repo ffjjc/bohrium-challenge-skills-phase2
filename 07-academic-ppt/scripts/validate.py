@@ -1,0 +1,386 @@
+"""Four-class validation: structure, science, scope, visual.
+
+Structure is checked on the OOXML package. Science is checked against the
+evidence ledger. Scope comes from the semantic diff. Visual checks use the
+renderer's own layout metrics plus the fonts actually present in the exported
+PDF; a geometric check never substitutes for a real render.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import zipfile
+
+from lxml import etree
+
+from evidence_ledger import NUM_RE, _canon_unit, _num_value, extract_numbers
+
+REQUIRED_PARTS = ("[Content_Types].xml", "ppt/presentation.xml")
+SLIDE_RE = re.compile(r"^ppt/slides/slide(\d+)\.xml$")
+CAPTION_REF = re.compile(r"(?i)\b(figure|fig\.|table|scheme|\u56fe|\u8868)\s*([0-9]+[a-z]?)")
+YEAR_RE = re.compile(r"^(19|20)\d{2}$")
+
+
+# ---------------------------------------------------------------- structure
+def check_structure(pptx_path):
+    issues = []
+    facts = {}
+    with zipfile.ZipFile(pptx_path) as zf:
+        names = zf.namelist()
+        bad = zf.testzip()
+        facts["zip_ok"] = bad is None
+        if bad:
+            issues.append({"class": "structure", "severity": "P0", "code": "zip_corrupt", "detail": bad})
+        facts["members"] = len(names)
+        for req in REQUIRED_PARTS:
+            if req not in names:
+                issues.append({"class": "structure", "severity": "P0", "code": "missing_part", "detail": req})
+        ct = {}
+        try:
+            root = etree.fromstring(zf.read("[Content_Types].xml"))
+            ns = {"ct": "http://schemas.openxmlformats.org/package/2006/content-types"}
+            defaults = {d.get("Extension").lower() for d in root.findall("ct:Default", ns)}
+            overrides = {o.get("PartName").lstrip("/") for o in root.findall("ct:Override", ns)}
+            ct = {"defaults": sorted(defaults), "overrides": len(overrides)}
+            for n in names:
+                if n.endswith("/") or n == "[Content_Types].xml":
+                    continue
+                ext = n.rsplit(".", 1)[-1].lower() if "." in n else ""
+                if n not in overrides and ext not in defaults:
+                    issues.append({"class": "structure", "severity": "P1", "code": "content_type_undeclared", "detail": n})
+        except KeyError:
+            pass
+        except Exception as exc:
+            issues.append({"class": "structure", "severity": "P1", "code": "content_types_unreadable", "detail": str(exc)})
+        facts["content_types"] = ct
+
+        slides = sorted(int(SLIDE_RE.match(n).group(1)) for n in names if SLIDE_RE.match(n))
+        facts["slide_parts"] = slides
+        facts["slide_count"] = len(slides)
+        missing = []
+        for i in slides:
+            for need in ("ppt/slides/slide%d.xml" % i, "ppt/slides/_rels/slide%d.xml.rels" % i):
+                if need not in names:
+                    missing.append(need)
+        if missing:
+            issues.append({"class": "structure", "severity": "P0", "code": "slide_rel_missing", "detail": missing})
+
+        # relationships resolve
+        dangling = []
+        for n in names:
+            if not n.endswith(".rels"):
+                continue
+            base = os.path.dirname(os.path.dirname(n))
+            try:
+                root = etree.fromstring(zf.read(n))
+            except Exception:
+                continue
+            for rel in root:
+                if rel.get("TargetMode") == "External":
+                    continue
+                tgt = rel.get("Target")
+                if not tgt:
+                    continue
+                if tgt.startswith("/"):
+                    resolved = tgt.lstrip("/")
+                else:
+                    resolved = os.path.normpath(os.path.join(base, tgt)).replace("\\", "/")
+                if resolved not in names:
+                    dangling.append({"rels": n, "target": tgt})
+        facts["dangling_relationships"] = len(dangling)
+        if dangling:
+            issues.append({"class": "structure", "severity": "P0", "code": "dangling_relationship", "detail": dangling[:10]})
+
+        media = [n for n in names if n.startswith("ppt/media/")]
+        facts["media_parts"] = len(media)
+        facts["media_bytes"] = sum(zf.getinfo(m).file_size for m in media)
+
+    # readable by the library
+    try:
+        from pptx import Presentation
+        prs = Presentation(pptx_path)
+        facts["library_slide_count"] = len(prs.slides)
+        facts["editable_text_shapes"] = sum(
+            1 for s in prs.slides for sh in s.shapes if getattr(sh, "has_text_frame", False) and sh.text_frame.text.strip())
+        facts["native_tables"] = sum(1 for s in prs.slides for sh in s.shapes if getattr(sh, "has_table", False))
+        facts["native_charts"] = sum(1 for s in prs.slides for sh in s.shapes if getattr(sh, "has_chart", False))
+        facts["pictures"] = sum(1 for s in prs.slides for sh in s.shapes
+                                if str(getattr(sh, "shape_type", "")).startswith("PICTURE"))
+        facts["notes_slides"] = sum(1 for s in prs.slides if s.has_notes_slide and s.notes_slide.notes_text_frame.text.strip())
+        facts["slide_size"] = [int(prs.slide_width), int(prs.slide_height)]
+        if facts["library_slide_count"] != len(slides):
+            issues.append({"class": "structure", "severity": "P0", "code": "slide_count_mismatch",
+                           "detail": {"parts": len(slides), "library": facts["library_slide_count"]}})
+    except Exception as exc:
+        issues.append({"class": "structure", "severity": "P0", "code": "library_open_failed", "detail": str(exc)})
+    # full-page image substitution guard
+    if facts.get("pictures") and facts.get("editable_text_shapes", 0) == 0:
+        issues.append({"class": "structure", "severity": "P0", "code": "no_editable_text",
+                       "detail": "deck contains pictures but no editable text shapes"})
+    return {"ok": not [i for i in issues if i["severity"] == "P0"], "facts": facts, "issues": issues}
+
+
+# ---------------------------------------------------------------- science
+def _convert(value, unit, conversions):
+    if unit is None:
+        return value, None
+    for c in conversions:
+        if c["from"] == unit:
+            return value * c["factor"], c["to"]
+    return value, unit
+
+
+def _supported(value, unit, ledger_values, conversions, rel_tol=1e-9):
+    v, u = _convert(value, unit, conversions)
+    for lv in ledger_values:
+        lvv, lu = _convert(lv["value"], lv.get("unit"), conversions)
+        if u == lu and (abs(v - lvv) <= max(rel_tol * max(abs(lvv), 1e-12), 1e-12)):
+            return True, lv
+    return False, None
+
+
+def _in_baseline(value, unit, baseline):
+    """A number already present in the supplied deck needs no external source."""
+    for bvalue, bunit in baseline:
+        if abs(bvalue - value) <= 1e-9 and (bunit or None) == (unit or None):
+            return True
+    return False
+
+
+def check_science(deck_index, ledger_records, conversions, claim_map=None, roles=None, baseline_numbers=None):
+    roles = roles or {}
+    baseline = baseline_numbers or set()
+    issues = []
+    ledger_values = []
+    for r in ledger_records:
+        for v in r.get("values", []):
+            ledger_values.append({"value": v["value"], "unit": v.get("unit"), "evidence_id": r["evidence_id"],
+                                  "raw": v.get("raw")})
+    by_id = {r["evidence_id"]: r for r in ledger_records}
+    checked = 0
+    supported = 0
+    inherited = 0
+    unsupported = []
+    per_slide = []
+    for slide in deck_index["slides"]:
+        texts = []
+        for sh in slide["shapes"]:
+            if sh.get("text"):
+                texts.append(sh["text"])
+        notes = slide.get("notes") or ""
+        slide_report = {"slide_index": slide["index"], "numbers_checked": 0, "unsupported": [], "citations": []}
+        for text in texts:
+            for item in extract_numbers(text):
+                value = item["value"]
+                unit = item["unit"]
+                raw = item["raw"]
+                if not unit and YEAR_RE.match(str(int(value)) if float(value).is_integer() else ""):
+                    continue
+                prefix = text[max(0, item["start"] - 12):item["start"]].lower()
+                if not unit and re.search(r"(figure|fig\.|table|scheme|\u56fe|\u8868)\s*$", prefix):
+                    continue
+                checked += 1
+                slide_report["numbers_checked"] += 1
+                ok, src = _supported(value, unit, ledger_values, conversions)
+                if not ok and baseline and _in_baseline(value, unit, baseline):
+                    ok = True
+                    src = "supplied_deck"
+                    inherited += 1
+                if ok:
+                    supported += 1
+                else:
+                    unsupported.append({"slide_index": slide["index"], "raw": raw, "value": value, "unit": unit})
+                    slide_report["unsupported"].append({"raw": raw, "value": value, "unit": unit})
+        if claim_map:
+            for ev in claim_map.get(str(slide["index"]), []):
+                if ev in by_id:
+                    slide_report["citations"].append(ev)
+                else:
+                    issues.append({"class": "science", "severity": "P0", "code": "unknown_evidence_id",
+                                   "detail": {"slide_index": slide["index"], "evidence_id": ev}})
+        per_slide.append(slide_report)
+    for u in unsupported:
+        issues.append({"class": "science", "severity": "P0", "code": "unsupported_number",
+                       "detail": u, "note": "number in slide text has no matching value in the evidence ledger"})
+
+    # caption/figure references must exist in the ledger
+    caps = {r.get("figure", {}).get("label") for r in ledger_records if r.get("figure")}
+    caps.discard(None)
+    for slide in deck_index["slides"]:
+        joined = " ".join(sh.get("text") or "" for sh in slide["shapes"])
+        for m in CAPTION_REF.finditer(joined):
+            label = ("Figure " if m.group(1).lower().startswith(("fig", "\u56fe")) else "Table ") + m.group(2)
+            if caps and label not in caps:
+                issues.append({"class": "science", "severity": "P1", "code": "caption_not_in_source",
+                               "detail": {"slide_index": slide["index"], "label": label,
+                                          "known": sorted(caps)[:12]}})
+    coverage = round(sum(1 for s in per_slide if s["citations"]) / max(len(per_slide), 1), 4)
+    content_slides = [s for s in per_slide if roles.get(str(s["slide_index"])) not in ("title",)]
+    content_coverage = (round(sum(1 for s in content_slides if s["citations"]) / len(content_slides), 4)
+                        if content_slides else None)
+    uncited = [s["slide_index"] for s in content_slides if not s["citations"]]
+    if uncited and claim_map:
+        issues.append({"class": "science", "severity": "P1", "code": "claim_without_citation",
+                       "detail": {"slides": uncited},
+                       "note": "content slide has no evidence_id; a reader cannot trace the claim"})
+    return {
+        "ok": not [i for i in issues if i["severity"] == "P0"],
+        "numbers_checked": checked,
+        "numbers_supported": supported,
+        "numbers_supported_by_supplied_deck": inherited,
+        "number_support_rate": round(supported / checked, 4) if checked else None,
+        "unsupported_numbers": unsupported,
+        "evidence_coverage": coverage,
+        "evidence_coverage_content_slides": content_coverage,
+        "slides_without_citation": uncited,
+        "slides": per_slide,
+        "issues": issues,
+    }
+
+
+# ---------------------------------------------------------------- visual
+def check_visual(render_report, pptx_path, thresholds):
+    issues = []
+    if not render_report or not render_report.get("ok"):
+        return {"ok": False, "status": "BLOCKED", "reason": "no renderer produced a PDF/PNG",
+                "issues": [{"class": "visual", "severity": "P1", "code": "render_unavailable",
+                            "detail": (render_report or {}).get("errors")}]}
+    tol = float(thresholds.get("text_overflow_tolerance", 1.02))
+    bounds_tol = float(thresholds.get("bounds_tolerance_emu", 9144)) / 12700.0  # EMU -> pt
+    occ_ratio = float(thresholds.get("occlusion_overlap_ratio", 0.6))
+    aspect_tol = float(thresholds.get("aspect_distortion_tolerance", 0.02))
+
+    page_w = render_report.get("page_width_pt")
+    page_h = render_report.get("page_height_pt")
+    overflow = []
+    out_of_bounds = []
+    occlusion = []
+    for slide in render_report.get("slide_metrics") or []:
+        shapes = slide["shapes"]
+        for sh in shapes:
+            if sh.get("bound_height") and sh.get("height"):
+                if sh["bound_height"] > sh["height"] * tol:
+                    overflow.append({"slide_index": slide["index"], "shape": sh["name"],
+                                     "bound_height": sh["bound_height"], "height": sh["height"],
+                                     "ratio": round(sh["bound_height"] / sh["height"], 3)})
+            if sh.get("bound_width") and sh.get("width"):
+                if sh["bound_width"] > sh["width"] * tol:
+                    overflow.append({"slide_index": slide["index"], "shape": sh["name"],
+                                     "bound_width": sh["bound_width"], "width": sh["width"],
+                                     "ratio": round(sh["bound_width"] / sh["width"], 3)})
+            if None not in (sh.get("left"), sh.get("top"), sh.get("width"), sh.get("height")) and page_w and page_h:
+                if (sh["left"] < -bounds_tol or sh["top"] < -bounds_tol
+                        or sh["left"] + sh["width"] > page_w + bounds_tol
+                        or sh["top"] + sh["height"] > page_h + bounds_tol):
+                    out_of_bounds.append({"slide_index": slide["index"], "shape": sh["name"],
+                                          "box": [sh["left"], sh["top"], sh["width"], sh["height"]],
+                                          "page": [page_w, page_h]})
+        # occlusion: a text shape substantially covered by an opaque shape above it
+        for sh in shapes:
+            if not sh.get("has_text") or not sh.get("text", "").strip():
+                continue
+            if None in (sh.get("left"), sh.get("top"), sh.get("width"), sh.get("height")):
+                continue
+            area = sh["width"] * sh["height"]
+            if area <= 0:
+                continue
+            for other in shapes:
+                if other is sh or other.get("z") is None or sh.get("z") is None:
+                    continue
+                if other["z"] <= sh["z"]:
+                    continue
+                if not other.get("fill_visible"):
+                    continue
+                if None in (other.get("left"), other.get("top"), other.get("width"), other.get("height")):
+                    continue
+                ix = max(0.0, min(sh["left"] + sh["width"], other["left"] + other["width"]) - max(sh["left"], other["left"]))
+                iy = max(0.0, min(sh["top"] + sh["height"], other["top"] + other["height"]) - max(sh["top"], other["top"]))
+                if ix * iy / area >= occ_ratio:
+                    occlusion.append({"slide_index": slide["index"], "text_shape": sh["name"],
+                                      "covered_by": other["name"], "ratio": round(ix * iy / area, 3)})
+                    break
+
+    # aspect distortion of pictures, from the PPTX itself
+    distortion = []
+    try:
+        from pptx import Presentation
+        prs = Presentation(pptx_path)
+        for si, slide in enumerate(prs.slides):
+            for sh in slide.shapes:
+                try:
+                    if not str(sh.shape_type).startswith("PICTURE"):
+                        continue
+                    iw, ih = sh.image.size
+                    src_ar = iw / float(ih)
+                    box_ar = sh.width / float(sh.height)
+                    if abs(src_ar - box_ar) / src_ar > aspect_tol:
+                        covered = abs(1 - (1 - sh.crop_left - sh.crop_right)) < 1e-6 and abs(1 - (1 - sh.crop_top - sh.crop_bottom)) < 1e-6
+                        if covered:
+                            distortion.append({"slide_index": si, "shape": sh.name,
+                                               "source_aspect": round(src_ar, 4), "box_aspect": round(box_ar, 4)})
+                except Exception:
+                    continue
+    except Exception:
+        pass
+
+    # font substitution: declared fonts vs fonts embedded in the exported PDF
+    declared = set(render_report.get("slide_fonts_declared") or [])
+    pdf_fonts = set(render_report.get("pdf_fonts") or [])
+    substituted = []
+    if declared and pdf_fonts:
+        pdf_norm = {f.lower().replace("-", "").replace("+", "") for f in pdf_fonts}
+        for f in declared:
+            key = f.lower().replace(" ", "").replace("-", "")
+            if not any(key in p or p in key for p in pdf_norm):
+                substituted.append(f)
+
+    for o in overflow:
+        issues.append({"class": "visual", "severity": "P0", "code": "text_overflow", "detail": o})
+    for o in out_of_bounds:
+        issues.append({"class": "visual", "severity": "P0", "code": "out_of_page", "detail": o})
+    for o in occlusion:
+        issues.append({"class": "visual", "severity": "P1", "code": "possible_occlusion", "detail": o})
+    for o in distortion:
+        issues.append({"class": "visual", "severity": "P1", "code": "aspect_distortion", "detail": o})
+    for f in substituted:
+        issues.append({"class": "visual", "severity": "P1", "code": "font_substitution", "detail": f})
+
+    return {
+        "ok": not [i for i in issues if i["severity"] == "P0"],
+        "status": "PASS" if not issues else ("FAIL_P0" if any(i["severity"] == "P0" for i in issues) else "WARN"),
+        "backend": render_report.get("backend"),
+        "previews": len(render_report.get("previews") or []),
+        "overflow": overflow,
+        "out_of_page": out_of_bounds,
+        "occlusion": occlusion,
+        "aspect_distortion": distortion,
+        "declared_fonts": sorted(declared),
+        "pdf_fonts": sorted(pdf_fonts),
+        "substituted_fonts": substituted,
+        "issues": issues,
+        "method_note": "overflow and bounds use the PowerPoint layout engine's own BoundWidth/BoundHeight and shape geometry; "
+                       "font substitution compares declared fonts with fonts embedded in the exported PDF; "
+                       "rendered PNGs are produced for human review and are not classified by a pixel model",
+    }
+
+
+# ---------------------------------------------------------------- driver
+def validate(pptx_path, deck_index, ledger_records, conversions, render_report, thresholds, claim_map=None,
+             scope_report=None, roles=None, baseline_numbers=None):
+    structure = check_structure(pptx_path)
+    science = check_science(deck_index, ledger_records, conversions, claim_map, roles, baseline_numbers)
+    visual = check_visual(render_report, pptx_path, thresholds)
+    scope = scope_report or {"status": "NOT_RUN", "reason": "generation task: no pre-existing deck to protect"}
+    issues = structure["issues"] + science["issues"] + visual.get("issues", [])
+    p0 = [i for i in issues if i["severity"] == "P0"]
+    return {
+        "schema": "scislideguard/validation-report/v1",
+        "structure": structure,
+        "science": science,
+        "scope": scope,
+        "visual": visual,
+        "counts": {"P0": len(p0), "P1": len([i for i in issues if i["severity"] == "P1"]),
+                   "total": len(issues)},
+        "ok": not p0 and (scope.get("clean") is not False if isinstance(scope, dict) else True),
+    }
