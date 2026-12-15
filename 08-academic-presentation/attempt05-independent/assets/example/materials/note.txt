@@ -1,0 +1,5 @@
+In a randomised trial in mice, treatment reduced mortality from 20% to 10% (p < 0.05). Weight gain rose from 2 to 5 g over four weeks.
+
+Serum lactate fell from 4.2 to 2.1 mmol/L after treatment.
+
+The study used a single mouse strain and lasted four weeks, so the findings may not transfer to other strains or longer timescales.
