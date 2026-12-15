@@ -1,0 +1,20 @@
+{
+  "schema": "scislideguard/package-verification/v1",
+  "version": "V2.0",
+  "created_at": "2026-12-15T22:24:53+0800",
+  "root": "D:\\玻尔第二次比赛工作区\\07-学术PPT生成与编辑\\06-Submission-Versions\\V2.0",
+  "checks": {
+    "files_within_limit": true,
+    "per_file_within_limit": true,
+    "total_within_limit": true,
+    "all_utf8_text": true,
+    "no_symlinks": true,
+    "no_binary_documents": true,
+    "skill_frontmatter_valid": true
+  },
+  "file_count": 26,
+  "total_bytes": 292304,
+  "largest_file_bytes": 34770,
+  "problems": [],
+  "verdict": "PASS"
+}
