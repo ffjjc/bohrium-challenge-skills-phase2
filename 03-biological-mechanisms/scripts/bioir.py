@@ -23,14 +23,17 @@ ENTITY_TYPES = (
 REL_TYPES = (
     "activation", "inhibition", "binding", "dissociation", "phosphorylation",
     "dephosphorylation", "ubiquitination", "recruitment", "transport",
-    "expression_regulation", "modification", "association", "unknown",
+    "expression_regulation", "modification", "association", "stabilization",
+    "requirement", "unknown",
 )
 # Relations that state a regulatory polarity.  Modification / binding events are
 # intentionally excluded: phosphorylation does not by itself mean activation.
 POLAR_RELATIONS = ("activation", "inhibition", "expression_regulation")
-EFFECTS = ("positive", "negative", "neutral", "unknown", "negated")
+EFFECTS = ("positive", "negative", "neutral", "unknown", "negated", "not_required")
 CONFIDENCE = ("asserted", "inferred", "uncertain", "negated")
-MODALITIES = ("asserted", "conditional", "hedged", "negated", "unresolved")
+MODALITIES = ("asserted", "conditional", "hedged", "negated", "not_required",
+              "unknown", "unsupported")
+MEMBRANE_ASSOCIATIONS = ("transmembrane", "peripheral", "associated", "recruited")
 
 
 @dataclass
@@ -61,6 +64,8 @@ class Entity:
     evidence: List[str] = field(default_factory=list)
     uncertain: bool = False
     note: str = ""
+    members: List[str] = field(default_factory=list)        # for complex entities
+    membrane_association: str = ""                          # transmembrane/peripheral/...
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -80,6 +85,7 @@ class Interaction:
     mediator: str = ""
     negated: bool = False
     modality: str = "asserted"
+    note: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -237,6 +243,14 @@ class BioIR:
                     add("E106", "P1", f"entity {ent.id} references unknown evidence {ev}", ent.id)
             if ent.compartment and ent.compartment not in comp_ids:
                 add("E108", "P1", f"entity {ent.id} uses unknown compartment {ent.compartment}", ent.id)
+            if ent.membrane_association and ent.membrane_association not in MEMBRANE_ASSOCIATIONS:
+                add("E120", "P2",
+                    f"entity {ent.id} has unknown membrane_association '{ent.membrane_association}'", ent.id)
+            for member in ent.members or []:
+                if member not in {e.id for e in self.entities}:
+                    add("E119", "P1", f"complex {ent.id} lists unknown member {member}", ent.id)
+            if ent.type == "complex" and ent.members and len(set(ent.members)) < 2:
+                add("E121", "P2", f"complex {ent.id} lists fewer than two distinct members", ent.id)
 
         for it in self.interactions:
             if it.src not in seen or it.tgt not in seen:
@@ -253,6 +267,16 @@ class BioIR:
             if it.negated and it.effect in ("positive", "negative"):
                 add("E114", "P0",
                     f"relation {it.id} is negated in the source but carries polarity '{it.effect}'", it.id)
+            if it.effect == "not_required" and it.negated:
+                add("E114", "P0",
+                    f"relation {it.id} is marked not_required and also negated; these are different claims", it.id)
+            if it.modality == "not_required" and it.effect not in ("not_required", "unknown"):
+                add("E114", "P0",
+                    f"relation {it.id} has modality not_required but effect '{it.effect}'", it.id)
+            if it.modality == "not_required" and it.type in POLAR_RELATIONS:
+                add("E117", "P1",
+                    f"relation {it.id} states 'not required' but is typed as regulatory '{it.type}'; "
+                    f"prefer type 'requirement' to avoid an inhibitory reading", it.id)
             if it.modality not in MODALITIES:
                 add("E115", "P1", f"relation {it.id} has unknown modality '{it.modality}'", it.id)
             if it.type in POLAR_RELATIONS and it.modality == "conditional" and not it.conditions:

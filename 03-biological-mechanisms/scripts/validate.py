@@ -34,17 +34,44 @@ def science_checks(ir: BioIR) -> List[Dict[str, str]]:
             issues.append(_issue("S204", "P1", f"entity {ent.id} placed in a compartment without evidence", ent.id))
 
     membranes = set(ir.drawing_constraints.get("membrane_entities", []) or [])
+    ev_by_id = {e.id: e for e in ir.evidence}
     for ent in ir.entities:
-        if ent.compartment == "plasma_membrane" and ent.id not in membranes:
+        if ent.compartment != "plasma_membrane":
+            continue
+        assoc = getattr(ent, "membrane_association", "") or ""
+        if not assoc:
+            quotes = " ".join((ev_by_id.get(eid).quote if ev_by_id.get(eid) else "")
+                              for eid in ent.evidence).lower()
+            if any(k in quotes for k in ("transmembrane", "spanning", "integral membrane", "跨膜")):
+                assoc = "transmembrane"
+            elif any(k in quotes for k in ("membrane-associated", "membrane associated",
+                                           "peripheral", "recruited to the plasma membrane",
+                                           "recruits", "targeted to the plasma membrane",
+                                           "associated with the membrane", "anchored",
+                                           "膜关联", "膜周")):
+                assoc = "peripheral"
+        if ent.id in membranes and not assoc:
+            assoc = "transmembrane"
+        if not assoc:
             issues.append(_issue("S205", "P1",
-                                 f"entity {ent.id} drawn on the plasma membrane without explicit "
-                                 f"transmembrane evidence", ent.id))
+                                 f"entity {ent.id} drawn in the plasma-membrane band without "
+                                 f"stated transmembrane or membrane-association evidence", ent.id))
+        elif assoc in ("peripheral", "associated", "recruited"):
+            issues.append(_issue("S215", "P2",
+                                 f"entity {ent.id} is drawn in the membrane band as a "
+                                 f"membrane-associated protein ({assoc}), not as a transmembrane "
+                                 f"protein", ent.id))
 
     for it in ir.interactions:
         if it.type in MODIFICATION and it.effect in ("positive", "negative"):
             issues.append(_issue("S203", "P0",
                                  f"relation {it.id} ({it.type}) carries regulatory polarity "
                                  f"'{it.effect}'; modification is not regulation", it.id))
+        if it.effect == "not_required":
+            if it.negated or it.type in POLAR:
+                issues.append(_issue("S214", "P0",
+                                     f"relation {it.id} states 'not required' but is drawn as "
+                                     f"negation or regulatory polarity", it.id))
         if it.negated and it.effect in ("positive", "negative"):
             issues.append(_issue("S209", "P0",
                                  f"relation {it.id} is negated in the source but drawn with "
@@ -107,6 +134,17 @@ def visual_checks(scene: Dict[str, Any], render_info: Dict[str, Any],
             issues.append(_issue("G105", "P1",
                                  f"node {node['id']} extends into the legend strip", node["id"], "visual"))
             break
+    metrics = render_info.get("metrics", {}) or {}
+    if metrics.get("band_header_clear") is False:
+        issues.append(_issue("G115", "P1",
+                             "a node overlaps the band-label header strip: "
+                             f"{metrics.get('band_header_hits')}", "", "visual"))
+    shared = metrics.get("shared_segments") or []
+    if shared:
+        pairs = "; ".join(f"{','.join(s['edges'])}" for s in shared[:4])
+        issues.append(_issue("G116", "P2",
+                             f"{len(shared)} line segment(s) are shared by different relations "
+                             f"({pairs}); lane offsets may be needed", "", "visual"))
     artifacts = render_info.get("artifacts", {})
     svg = artifacts.get("svg", {})
     if svg.get("images", 0) > 0:

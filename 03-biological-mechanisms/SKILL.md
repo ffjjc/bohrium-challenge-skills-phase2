@@ -3,9 +3,41 @@ name: biopath-skill
 description: 把生物机制/通路材料（Markdown、JSON 结构化描述、PDF 论文片段、已有 SVG 图稿）转成可编辑、可溯源、可校验的机制图 Skill。运行时 Agent 先读材料并写出带原文引文与定位的语义模型（实体—关系—证据—区室—条件—数据映射—不确定性），脚本逐条核对引文是否真的出现在所声明的文件与位置，再交给确定性分层布局与语义图元渲染，输出 SVG/PDF/PNG，并按运行时可读的 output_contract 生成 result.json；同时支持对已有 SVG 做对象级保真编辑并回渲染预览。适用于通路图/机制图绘制、图稿科学性自查、把实验数据编码到图元、以及修复已有矢量图稿的标签与关系类型。
 ---
 
-# BioPath-Skill（V1.2-RC1）
+# BioPath-Skill（V1.2-RC2）
 
 面向生物机制图与通路图的端到端 Skill。核心约束：**图上的每个实体与关系都必须绑定到材料中可定位、可复核的原文证据**；语义判断由运行时 Agent 完成，脚本负责核对证据、计算布局、渲染与验收，检查不过关就不出图或降级出图并显式报告。
+
+## 运行时必须先读全文的输入
+
+- **`artifacts/figure-workorder.json`**：运行时 Agent 必须阅读该 workorder 全文，而不只是脚本已识别的字段（`output_contract`、`requirements`、`edit_operations` 等只是程序合并的已知键；其余命题、编号、条件与措辞同样约束出图与 `result.json`）。若文件不存在，才按 case 材料执行。
+- `task.md`：按原文执行格式、图例、实体与编辑要求。
+- `materials`：实际文件（PDF 用实际 PDF，不依赖预抽取文本层）。
+
+## 语义类别（必须分开，V1.2-RC2）
+
+| 类别 | 含义 | Agent 模型写法 | 图面表现 |
+|-|-|-|-|
+| asserted | 原文明确断言 | 默认 | 实线图元 |
+| conditional | 原文给出条件（under/in/when…） | `conditions` | 图元 + 条件写入图注“Conditions stated in the source” |
+| hedged / uncertain | 原文含糊（may, suggest…） | `uncertain: true` 或 `modality: "hedged"` | 点线 + `?` |
+| negated event | 原文明确说某事件不发生/被阻断 | `negated: true`，`effect: "negated"` | 虚线 + 红叉；图例 “stated not to occur (negated event)” |
+| not required | 原文说某因子对某过程非必需（dispensable） | `type: "requirement"`, `effect/modality: "not_required"` | 点线 + 空心圆 + “not required”；图例 “not required (dispensable; no causal claim)” |
+| unknown | 原文未给出（方向、区室、结合位点等） | `unresolved` 或 `modality: "unknown"` | 不补造；写入 `exceptions`；关系不确定时点线 + `?` |
+| unsupported | 原文不支持、只属推测或无依据 | `modality: "unsupported"` | **不画**；作为 `unsupported_claim` 写入未决项 |
+
+**不得把“非必需”画成否定因果或抑制**；“Msn2 is not required for GPD1 induction” 属于 not required，不属于 negated event。`not in source` 这类措辞不再出现在图面：来源明确提出的命题不得标成“来源没有”。
+
+## 复合物、募集与稳定化（V1.2-RC2）
+
+- 复合物建模为 `type: "complex"` 的实体，用 `members` 列出成员 id；图面画复合物框并在框内列出成员。**不得把复合物层面的陈述改写成两个成员之间的直接关系**。
+- 募集用 `type: "recruitment"`，方向为“募集者 → 被募集者”，可用 `note` 写明目的地；图元为带 `R` 徽标的箭头。
+- 稳定化用 `type: "stabilization"`，方向为“稳定化因子 → 复合物”；图元为带 `S` 徽标的加粗箭头。原文未写明直接结合成员时，只连到复合物，并在 `unresolved` 记录“binding partner not stated”。
+
+## 转运与区室（V1.2-RC2）
+
+- 转运关系（`type: "transport"`）的目标应是**区室实体**（`type: "compartment"`）。
+- 实体的 `compartment` 表示“图上画在哪个区室”。若原文只给出转运终点、未给出起点，分子实体不填 `compartment`（画在 “Compartment not specified” 带），只画指向区室的转运箭头；不得同时把分子画进目的区室再画一条到同一区室的箭头（`M012` 会提示）。
+- 膜关联用 `membrane_association` 区分：`transmembrane`（实线框）与 `peripheral` / `associated` / `recruited`（虚线框，图例 “membrane-associated (dashed outline)”）。**被募集到质膜不等于跨膜蛋白**；缺少膜定位证据时会报 `S205`，膜关联会以 `S215`（P2）注明。
 
 ## 官方运行时约定（2026-12-15 从公开资源核对）
 

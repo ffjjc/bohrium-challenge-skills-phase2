@@ -30,8 +30,11 @@
 | `M005` | P1 | `p.N sentence M` 无法解析，或引文不在该句内 | 需 Agent 重读 |
 | `M006` | P0 | 引文在材料中逐字找不到（忽略空白差异） | 视为编造引文，不允许 success |
 | `M007` | P0 | 实体类型或关系类型不在白名单 | 拒绝该条 |
-| `M008` | P0 | 否定关系同时带正/负极性 | 语义冲突 |
-| `M010` | P1 | 模型未声明 `semantic_review.status` | 记为待复核 |
+| `M008` | P0 | 否定关系同时带正/负极性；或 negated 与 not_required 混用；或 not_required 带正/负极性 | 语义冲突 |
+| `M009` | P1 | 复合物 `members` 列出未声明实体；未知 `membrane_association` | 需补声明 |
+| `M010` | P1 | 模型未声明 `semantic_review.status`；未知 modality | 记为待复核 |
+| `M011` | P1 | 关系标为 `unsupported`：不画，转写为 `unsupported_claim` 未决项 | 记录，不渲染 |
+| `M012` | P1 | 转运关系的源实体已画在目的区室，又画到同一区室：起点区室可能未声明 | 需按原文改 `compartment` |
 
 `model-check` 输出 `stats.quotes_found` / `quotes_missing` / `locators_checked`，`run_status.gates["2_evidence_location"]` 复用同一统计。引文核对只证明"这句话在材料里"，不证明"这条关系是材料想说的"；后者由 `semantic_review` 与 `gates["3_agent_semantic_review"]` 明确标出来源（`agent_reviewed` 或 `structure_only`）。
 
@@ -42,9 +45,12 @@
 | 明确 | "A activates B"、"A 抑制 B" | 实线 + 极性图元 |
 | 修饰 | "A phosphorylates B" | 修饰徽标，不画极性 |
 | 结合 | "A binds B"、"A 与 B 结合" | 圆点端点的无向线 |
-| 条件 | "under hypoxia"、"in the absence of X" | 正常图元 + `conditions` 记录 |
-| 否定 | "A does not activate B"、"A 不激活 B" | 灰色虚线 + 红色叉号；`effect="negated"`，不带极性 |
-| 含糊 | "may activate"、"可能促进" | 虚线 + `uncertain` + 图例说明 |
+| 条件 | "under hypoxia"、"in the absence of X"、"in this strain" | 正常图元 + `conditions` 记录 + 图注逐条列出 |
+| 否定事件 | "A does not activate B"、"A 不激活 B" | 灰色虚线 + 红色叉号；`effect="negated"`，不带极性 |
+| 非必需 | "B is not required for C"、"dispensable" | 点线 + 空心圆 + `not required`；`type="requirement"`、`effect/modality="not_required"`，不带极性、不画叉号 |
+| 含糊 | "may activate"、"可能促进" | 点线 + `?` + `uncertain` + 图例说明 |
+| 未确定 | 方向、区室或结合成员未写明 | 记入 `unresolved`；关系保留时 `modality="unknown"` 点线 + `?`，不补造 |
+| 无依据 | 模型标 `unsupported` | 不画，写 `unsupported_claim` 与 `exceptions` |
 | 相关 | "correlates with"、"与……相关" | 关联线 + 明确不称因果 |
 
 ## 5. 不得做的事

@@ -317,6 +317,9 @@ def _resolve(name: str, spec: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[Any,
         cmap: Dict[str, Any] = {
             "entities": [{"id": e.get("id"), "name": e.get("name"), "type": e.get("type"),
                           "compartment": e.get("compartment", ""),
+                          "state": e.get("state", ""),
+                          "members": e.get("members", []),
+                          "membrane_association": e.get("membrane_association", ""),
                           "evidence": _ev_ids(e.get("evidence"))}
                          for e in ctx["ir"].get("entities", [])],
             "relations": [{"id": r.get("id"),
@@ -326,6 +329,7 @@ def _resolve(name: str, spec: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[Any,
                            "directed": r.get("directed", True),
                            "effect": r.get("effect", ""), "negated": bool(r.get("negated")),
                            "modality": r.get("modality", ""),
+                           "note": r.get("note", ""),
                            "conditions": r.get("conditions", []),
                            "evidence": _ev_ids(r.get("evidence"))}
                           for r in ctx["ir"].get("interactions", [])],
@@ -369,8 +373,9 @@ def _resolve(name: str, spec: Dict[str, Any], ctx: Dict[str, Any]) -> Tuple[Any,
                 rows.append({"kind": "unresolved", "detail": str(item), "ref": ""})
         for item in ctx["ir"].get("uncertainties", []) or []:
             if isinstance(item, dict):
-                rows.append({"kind": "uncertainty", "detail": item.get("note", str(item)),
-                             "ref": item.get("target", "")})
+                rows.append({"kind": item.get("kind") or "uncertainty",
+                             "detail": item.get("detail") or item.get("note") or str(item),
+                             "ref": item.get("scope", item.get("target", ""))})
         for item in ctx.get("limitations", []) or []:
             rows.append({"kind": "limitation", "detail": str(item), "ref": ""})
         for issue in (ctx.get("issues") or []):

@@ -20,6 +20,13 @@ from bioir import BioIR, Compartment, Entity, Evidence, Interaction, Uncertainty
 # ---------------------------------------------------------------- cue tables
 # longest / most specific first: "inhibited by" must win over "inhibits"
 REL_CUES: List[Tuple[str, str]] = [
+    ("is not required for", "requirement"), ("are not required for", "requirement"),
+    ("not required for", "requirement"), ("is dispensable for", "requirement"),
+    ("is required for", "requirement"), ("are required for", "requirement"),
+    ("required for", "requirement"),
+    ("stabilizes", "stabilization"), ("stabilises", "stabilization"),
+    ("stabilize", "stabilization"), ("stabilise", "stabilization"),
+    ("stabilization of", "stabilization"), ("stabilisation of", "stabilization"),
     ("is inhibited by", "inhibition"), ("are inhibited by", "inhibition"),
     ("inhibited by", "inhibition"), ("is repressed by", "inhibition"),
     ("repressed by", "inhibition"), ("is activated by", "activation"),
@@ -56,7 +63,8 @@ NEGATION_CUES = (
 
 CONDITION_STARTS = (
     "under ", "in the presence of ", "in the absence of ", "when ", "if ",
-    "after ", "following ", "在", "当", "若", "如果", "条件下",
+    "after ", "following ", "in this strain", "in this background",
+    "在", "当", "若", "如果", "条件下",
 )
 
 HEDGES = ("可能", "提示", "推测", "疑似", "尚未", "据报", "may", "might", "could",
@@ -324,7 +332,9 @@ def _register(ir: BioIR, name: str, sentence: str, hints: Dict[str, Dict[str, An
         quote=sentence[:220], confidence="asserted", supports=f"entity mention: {canonical}"))
     ent = Entity(id=eid, name=canonical, type=etype, species=hint.get("species", ""),
                  aliases=list(hint.get("aliases", [])), state=hint.get("state", ""),
-                 compartment=comp, evidence=[ev], uncertain=False)
+                 compartment=comp, evidence=[ev], uncertain=False,
+                 members=list(hint.get("members", []) or []),
+                 membrane_association=hint.get("membrane_association", ""))
     ir.entities.append(ent)
     assigned[canonical.lower()] = ent.id
     return ent
@@ -395,8 +405,9 @@ def parse_text(ir: BioIR, text: str, source_file: str, hints: Dict[str, Dict[str
                 right_ids = [s for s in spans if s[0] >= cue_end]
                 # passive or ascriptive clause: "B is inhibited by A"
                 lower_cue = cue.lower()
-                passive = lower_cue.endswith(" by") or lower_cue.startswith("is ") or \
-                          lower_cue.startswith("are ")
+                passive = rel != "requirement" and (
+                    lower_cue.endswith(" by") or lower_cue.startswith("is ") or
+                    lower_cue.startswith("are "))
                 if passive and not right_ids and " by " in clause.lower():
                     by_pos = clause.lower().rfind(" by ") + 4
                     left_ids = [s for s in spans if s[1] <= by_pos]
@@ -435,30 +446,42 @@ def parse_text(ir: BioIR, text: str, source_file: str, hints: Dict[str, Dict[str
                 is_neg, double_neg = negated(clause)
                 conds = conditions(clause)
                 uncertain = any(h.lower() in clause.lower() for h in HEDGES)
-                effect = {"activation": "positive", "inhibition": "negative"}.get(rel, "unknown")
-                if rel in ("phosphorylation", "ubiquitination", "binding", "transport",
-                           "recruitment", "dissociation", "dephosphorylation", "association"):
+                not_req = (rel == "requirement" and
+                           any(c in clause.lower() for c in ("not required", "not essential",
+                                                             "dispensable")))
+                if rel == "requirement":
+                    is_neg = False if not_req else is_neg
+                    effect = "not_required" if not_req else "positive"
+                    directed = True
+                elif rel in ("phosphorylation", "ubiquitination", "binding", "transport",
+                             "recruitment", "dissociation", "dephosphorylation",
+                             "association", "stabilization"):
                     effect = "unknown"
                     directed = rel not in ("binding", "association")
                 else:
+                    effect = {"activation": "positive", "inhibition": "negative"}.get(rel, "unknown")
                     directed = True
                 if is_neg:
                     effect = "negated"
-                modality = ("negated" if is_neg else "conditional" if conds
-                            else "hedged" if uncertain else "asserted")
+                if not_req:
+                    uncertain = False
+                modality = ("not_required" if not_req else "negated" if is_neg else
+                            "conditional" if conds else "hedged" if uncertain else "asserted")
                 confidence = ("negated" if is_neg else "uncertain" if uncertain else "asserted")
                 ev = ir.add_evidence(Evidence(
                     id=f"EV-{ir.case_id}-{len(ir.evidence)+1:03d}", file=source_file,
                     locator=locator, quote=clause[:220], confidence=confidence,
                     supports=(f"{src_ent.name} {rel} {tgt_ent.name}"
-                              + (" (negated in source)" if is_neg else "")),
+                              + (" (negated in source)" if is_neg else "")
+                              + (" (not required; no causal or inhibitory claim)" if not_req else "")),
                     conditions=conds,
                     reviewed="structure_only",
                     review_note="parsed by deterministic fallback; scientific review pending"))
                 inter = Interaction(
                     id=f"R{len(ir.interactions)+1:02d}", src=src_ent.id, tgt=tgt_ent.id, type=rel,
                     directed=directed, effect=effect, evidence=[ev], conditions=conds,
-                    uncertain=uncertain and not is_neg, negated=is_neg, modality=modality)
+                    uncertain=uncertain and not is_neg and not not_req, negated=is_neg,
+                    modality=modality)
                 ir.interactions.append(inter)
                 stats["relations"] += 1
                 if is_neg:
@@ -468,6 +491,14 @@ def parse_text(ir: BioIR, text: str, source_file: str, hints: Dict[str, Dict[str
                         kind="negated_statement",
                         detail=f"source states that the relation does not hold ({locator})",
                         action="dashed_edge_with_cross", evidence=[ev]))
+                if not_req:
+                    stats["not_required"] = stats.get("not_required", 0) + 1
+                    ir.uncertainties.append(UncertaintyRecord(
+                        id=f"U{len(ir.uncertainties)+1:02d}", scope=f"interaction:{inter.id}",
+                        kind="not_required_statement",
+                        detail=f"source states that the factor is not required ({locator}); "
+                               f"drawn as a requirement statement, not as inhibition or negation",
+                        action="dotted_edge_with_open_circle", evidence=[ev]))
                 if conds:
                     stats["conditional"] += 1
                 if double_neg:
@@ -475,7 +506,7 @@ def parse_text(ir: BioIR, text: str, source_file: str, hints: Dict[str, Dict[str
                         f"double negation in {locator}; polarity kept unresolved for review")
                     ir.unresolved.append({"kind": "double_negation", "locator": locator,
                                           "clause": clean, "reason": "two negation cues"})
-                if uncertain and not is_neg:
+                if uncertain and not is_neg and not not_req:
                     ir.uncertainties.append(UncertaintyRecord(
                         id=f"U{len(ir.uncertainties)+1:02d}", scope=f"interaction:{inter.id}",
                         kind="low_confidence_relation",

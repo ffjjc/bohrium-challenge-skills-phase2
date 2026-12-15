@@ -157,10 +157,14 @@ def compute_layout(ir: BioIR, options: Optional[Dict[str, Any]] = None) -> Dict[
         return (r % max_cols, r // max_cols) if wrap else (r, 0)
 
     # column widths from the widest label in each column
+    def _full_label(ent: Any) -> str:
+        base = ent.name + (f" ({ent.state})" if getattr(ent, "state", "") else "")
+        return base[:max_label + 32]
+
     width_by_rank: Dict[int, float] = {}
     for ent in ir.entities:
         c, _ = slot(rank.get(ent.id, 0))
-        width_by_rank[c] = max(width_by_rank.get(c, 0.0), _label_width(ent.name[:max_label]))
+        width_by_rank[c] = max(width_by_rank.get(c, 0.0), _label_width(_full_label(ent)))
 
     col_x: Dict[int, float] = {}
     x = MARGIN
@@ -206,22 +210,26 @@ def compute_layout(ir: BioIR, options: Optional[Dict[str, Any]] = None) -> Dict[
             row_max[row] = max(row_max.get(row, 0), len(group))
         rows_present = sorted(row_max) or [0]
         row_h: Dict[int, float] = {}
+        BAND_HEADER = 0.42          # dedicated strip for the band label, never over nodes
         if band_membrane.get(bid) and n_mem <= 2 and not wrap:
-            h = 1.6
+            content_h = 1.6
+            h = content_h + BAND_HEADER
         else:
             row_h = {row: max(ROW_STEP if wrap else 1.0, 1.2 * row_max.get(row, 1) + 0.6)
                      for row in rows_present}
-            h = sum(row_h.values()) + 0.9
+            content_h = sum(row_h.values()) + 0.9
+            h = content_h + BAND_HEADER
         bands.append({"id": bid or "unspecified", "name": band_name.get(bid, "Unspecified"),
-                      "y0": y, "y1": y + h, "membrane": band_membrane.get(bid, False)})
+                      "y0": y, "y1": y + h, "membrane": band_membrane.get(bid, False),
+                      "header": BAND_HEADER})
         band_top = y
         y += h
         y += BAND_GAP          # routing corridor between compartments
         if band_membrane.get(bid) and n_mem <= 2 and not wrap:
-            row_y = {0: band_top + h / 2}
+            row_y = {0: band_top + BAND_HEADER + content_h / 2}
         else:
             row_y = {}
-            cur = band_top + 0.45
+            cur = band_top + BAND_HEADER + 0.10
             for row in rows_present:
                 row_y[row] = cur + row_h[row] / 2
                 cur += row_h[row]
@@ -230,28 +238,39 @@ def compute_layout(ir: BioIR, options: Optional[Dict[str, Any]] = None) -> Dict[
             for idx, ent in enumerate(members):
                 row, col = divmod(idx, per_row)
                 cx = MARGIN + 1.4 + col * 3.2
-                cy = band_top + 0.7 + row * 1.2
-                w = _label_width(ent.name[:max_label])
+                cy = band_top + BAND_HEADER + 0.55 + row * 1.2
+                w = _label_width(_full_label(ent))
                 nodes.append({"id": ent.id, "label": ent.name[:max_label], "type": ent.type,
                               "compartment": bid or "unspecified", "x": cx, "y": cy,
                               "w": w, "h": NODE_H, "rank": rank.get(ent.id, 0),
                               "col": 0, "row": row,
-                              "uncertain": ent.uncertain, "state": ent.state})
+                              "uncertain": ent.uncertain, "state": ent.state,
+                              "members": list(getattr(ent, "members", []) or []),
+                              "membrane_association": getattr(ent, "membrane_association", "")})
             continue
         for r, group in sorted(by_rank.items()):
             col, row = slot(r)
             for k, ent in enumerate(group):
-                w = _label_width(ent.name[:max_label])
+                w = _label_width(_full_label(ent))
                 cx = col_x.get(col, MARGIN)
-                cy = row_y.get(row, band_top + h / 2) + (k - (len(group) - 1) / 2) * 1.2
+                cy = row_y.get(row, band_top + BAND_HEADER + content_h / 2) + \
+                    (k - (len(group) - 1) / 2) * 1.2
                 nodes.append({"id": ent.id, "label": ent.name[:max_label], "type": ent.type,
-                              "compartment": bid or "unspecified", "x": cx, "y": cy,
-                              "w": w, "h": NODE_H, "rank": r, "col": col, "row": row,
-                              "uncertain": ent.uncertain, "state": ent.state})
+                              "compartment": bid or "unspecified", "x": cx, "y": cy, "w": w,
+                              "h": NODE_H, "rank": r, "col": col, "row": row,
+                              "uncertain": ent.uncertain, "state": ent.state,
+                              "members": list(getattr(ent, "members", []) or []),
+                              "membrane_association": getattr(ent, "membrane_association", "")})
     content_bottom = y
+    canvas_w = max(x + MARGIN, 8.0)
     grid_total = (len({i.type for i in ir.interactions}) + len({e.type for e in ir.entities}) +
                   (1 if ir.uncertainties or any(i.uncertain for i in ir.interactions) else 0) +
-                  (1 if any(i.negated for i in ir.interactions) else 0))
+                  (1 if any(i.negated for i in ir.interactions) else 0) +
+                  (1 if any(i.effect == "not_required" for i in ir.interactions) else 0) +
+                  (1 if any(getattr(e, "membrane_association", "") in
+                            ("peripheral", "associated", "recruited") for e in ir.entities) else 0) +
+                  (1 if any(getattr(e, "membrane_association", "") == "transmembrane"
+                            for e in ir.entities) else 0))
     grid_rows = max(3, math.ceil(grid_total / 3.0))
     per_metric = {(d.channel, d.metric) for d in ir.data_mappings}
     signif_rows = 0
@@ -259,8 +278,14 @@ def compute_layout(ir: BioIR, options: Optional[Dict[str, Any]] = None) -> Dict[
         signif_rows = 0 if any(d.signif for d in ir.data_mappings) else 1
     enc_rows = (len(per_metric) + (1 if any(d.missing for d in ir.data_mappings) else 0)
                 + signif_rows)
-    legend_h = 0.9 + 0.42 * grid_rows + 0.36 * enc_rows
-    canvas_w = max(x + MARGIN, 8.0)
+    condition_rows = 0
+    for it in ir.interactions:
+        if it.conditions:
+            text = f"{it.id} ({it.type}): " + "; ".join(it.conditions)
+            per_line = max(40, int((canvas_w - 1.5) / 0.085))
+            condition_rows += max(1, math.ceil(len(text) / per_line))
+    cond_h = (0.32 + 0.19 * condition_rows) if condition_rows else 0.0
+    legend_h = 0.9 + 0.42 * grid_rows + 0.36 * enc_rows + cond_h
     canvas_h = content_bottom + legend_h + MARGIN
 
     pos = {n["id"]: n for n in nodes}
@@ -313,6 +338,7 @@ def _route_edges(ir: BioIR, pos: Dict[str, Dict[str, Any]], topo: Dict[str, Any]
     out: List[Dict[str, Any]] = []
     feedback = set(topo["feedback"])
     long_lane = [0]
+    cross_lane = [0]
     drawn_keys = set()
     # parallel edges between the same pair get separated so both stay readable
     groups: Dict[Tuple[str, str], List[str]] = {}
@@ -403,13 +429,18 @@ def _route_edges(ir: BioIR, pos: Dict[str, Dict[str, Any]], topo: Dict[str, Any]
                         route = "long_edge_side"
                         break
         elif a["rank"] == b["rank"]:
-            # same column, different band: route vertically between the boxes
+            # same column, different band: route vertically between the boxes, with a
+            # small per-edge lane so two relations do not share the same segment
+            lane = ((cross_lane[0] % 3) - 1) * 0.11
+            cross_lane[0] += 1
             if a["y"] <= b["y"]:
                 s = _anchor(a, "bottom")
                 t = _anchor(b, "top")
             else:
                 s = _anchor(a, "top")
                 t = _anchor(b, "bottom")
+            s = [s[0] + lane, s[1]]
+            t = [t[0] + lane, t[1]]
             if abs(s[0] - t[0]) < 0.05:
                 pts = [list(s), list(t)]
                 route = "vertical"
@@ -443,6 +474,8 @@ def _route_edges(ir: BioIR, pos: Dict[str, Dict[str, Any]], topo: Dict[str, Any]
                             route = "orthogonal_detour"
                             break
         else:
+            lane = ((cross_lane[0] % 3) - 1) * 0.11
+            cross_lane[0] += 1
             if a["rank"] <= b["rank"]:
                 sx, sy = _anchor(a, "right")
                 tx, ty = _anchor(b, "left")
@@ -453,12 +486,15 @@ def _route_edges(ir: BioIR, pos: Dict[str, Dict[str, Any]], topo: Dict[str, Any]
                 tx, ty = _anchor(b, "right")
                 gap_x = (col_x.get(b.get("col", b["rank"]), tx - 0.5) +
                          width_by_rank.get(b.get("col", b["rank"]), 2.2) + COL_GAP / 2)
-            gap_x = max(MARGIN / 2, min(canvas_w - MARGIN / 2, gap_x))
+            sy += lane
+            ty += lane
+            gap_x = max(MARGIN / 2, min(canvas_w - MARGIN / 2, gap_x + lane))
             pts = [[sx, sy], [gap_x, sy], [gap_x, ty], [tx, ty]]
         out.append({
             "id": it.id, "src": it.src, "tgt": it.tgt, "type": it.type,
             "directed": it.directed, "effect": it.effect, "uncertain": it.uncertain,
             "negated": it.negated, "modality": it.modality,
+            "conditions": list(it.conditions or []),
             "duplicate": duplicate,
             "route": route, "points": [[round(px, 3), round(py, 3)] for px, py in pts],
             "label": it.mediator or "",

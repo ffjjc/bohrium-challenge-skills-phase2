@@ -29,7 +29,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import extract
 from bioir import (BioIR, Compartment, DataMapping, Entity, Evidence, Interaction,
-                   UncertaintyRecord, ENTITY_TYPES, REL_TYPES)
+                   UncertaintyRecord, ENTITY_TYPES, REL_TYPES, MODALITIES,
+                   MEMBRANE_ASSOCIATIONS)
 
 
 def _norm(text: str) -> str:
@@ -120,6 +121,7 @@ def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[s
         add("M001", "P0", "entities must be a list")
         ents = []
     ids = set()
+    by_name = {}
     for ent in ents:
         stats["entities"] += 1
         eid = ent.get("id") or ent.get("name")
@@ -129,8 +131,15 @@ def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[s
         if eid in ids:
             add("M003", "P0", f"duplicate entity id {eid}", eid)
         ids.add(eid)
+        by_name[(ent.get("name") or eid).strip().lower()] = eid
         if ent.get("type") and ent["type"] not in ENTITY_TYPES:
             add("M007", "P0", f"invalid entity type '{ent['type']}' for {eid}", eid)
+        if ent.get("membrane_association") and ent["membrane_association"] not in MEMBRANE_ASSOCIATIONS:
+            add("M007", "P1", f"entity {eid} has unknown membrane_association "
+                               f"'{ent['membrane_association']}'", eid)
+        for member in ent.get("members", []) or []:
+            if member not in ids and (member or "").strip().lower() not in by_name:
+                add("M009", "P1", f"complex {eid} lists member '{member}' that is not a declared entity", eid)
         evs = ent.get("evidence") or []
         if not evs:
             add("M002", "P0", f"entity {eid} has no evidence", eid)
@@ -141,6 +150,7 @@ def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[s
     if not isinstance(ints, list):
         add("M001", "P0", "interactions must be a list")
         ints = []
+    ent_by_id = {e.get("id") or e.get("name"): e for e in ents if (e.get("id") or e.get("name"))}
     for it in ints:
         stats["interactions"] += 1
         iid = it.get("id") or f"I{stats['interactions']}"
@@ -148,8 +158,28 @@ def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[s
             add("M003", "P0", f"interaction {iid} has an endpoint that is not a declared entity", iid)
         if it.get("type") not in REL_TYPES:
             add("M007", "P0", f"invalid relation type '{it.get('type')}' for {iid}", iid)
-        if it.get("negated") and it.get("effect") in ("positive", "negative"):
+        modality = it.get("modality")
+        if modality and modality not in MODALITIES:
+            add("M010", "P1", f"interaction {iid} has unknown modality '{modality}'", iid)
+        if it.get("negated") and it.get("effect") in ("positive", "negative", "not_required"):
             add("M008", "P0", f"negated relation {iid} carries polarity '{it['effect']}'", iid)
+        if it.get("negated") and modality == "not_required":
+            add("M008", "P0", f"relation {iid} is both negated and not_required; these are different claims", iid)
+        if (modality == "not_required" or it.get("effect") == "not_required") and \
+                it.get("effect") in ("positive", "negative"):
+            add("M008", "P0", f"not_required relation {iid} carries polarity '{it['effect']}'", iid)
+        if modality == "unsupported":
+            add("M011", "P1", f"relation {iid} is marked unsupported; it will be kept as an "
+                               f"unresolved record and not drawn", iid)
+        if it.get("type") == "transport" and it.get("src") in ent_by_id:
+            src_ent = ent_by_id[it["src"]]
+            tgt_ent = ent_by_id.get(it.get("tgt")) or {}
+            if src_ent.get("compartment") and tgt_ent.get("type") == "compartment" and \
+                    tgt_ent.get("compartment") == src_ent.get("compartment"):
+                add("M012", "P1",
+                    f"transport {iid}: {it['src']} is placed in '{src_ent.get('compartment')}' and "
+                    f"also transported to the same compartment; if the starting compartment is not "
+                    f"stated, leave compartment unset so the molecule sits in the unspecified band", iid)
         evs = it.get("evidence") or []
         if not evs:
             add("M002", "P0", f"interaction {iid} has no evidence", iid)
@@ -214,29 +244,73 @@ def to_ir(model: Dict[str, Any], case: Dict[str, Any]) -> BioIR:
             type=ent.get("type", "unknown"), species=ent.get("species", ""),
             aliases=list(ent.get("aliases", []) or []), state=ent.get("state", ""),
             compartment=ent.get("compartment", ""), evidence=evs,
-            uncertain=bool(ent.get("uncertain", False)), note=ent.get("note", "")))
+            uncertain=bool(ent.get("uncertain", False)), note=ent.get("note", ""),
+            members=list(ent.get("members", []) or []),
+            membrane_association=ent.get("membrane_association", "")))
+    id_by_name = {e.name.strip().lower(): e.id for e in ir.entities}
+    for ent in ir.entities:
+        ent.members = [m if any(x.id == m for x in ir.entities)
+                       else id_by_name.get((m or "").strip().lower(), m)
+                       for m in ent.members]
     for it in model.get("interactions", []) or []:
+        modality_given = it.get("modality")
+        if modality_given == "unsupported":
+            # an explicitly unsupported claim is recorded, never drawn as a relation
+            ir.uncertainties.append(UncertaintyRecord(
+                id=f"U{len(ir.uncertainties)+1:02d}",
+                scope=f"interaction:{it.get('id') or it.get('src')}",
+                kind="unsupported_claim",
+                detail=it.get("note") or "claim marked unsupported in the agent model; not drawn",
+                action="not_drawn", evidence=[]))
+            ir.unresolved.append({
+                "kind": "unsupported_claim",
+                "reason": (f"{it.get('src')} {it.get('type')} {it.get('tgt')}: "
+                           + (it.get("note") or "source does not support the claim")),
+                "locator": "", "clause": ""})
+            continue
+        negated_flag = bool(it.get("negated", False))
+        not_required = (modality_given == "not_required" or it.get("effect") == "not_required"
+                        or it.get("semantic_class") == "not_required")
+        unknown_flag = modality_given in ("unknown", "unresolved")
         evs = evidence_objects(it.get("evidence", []),
                                f"{it.get('src')} {it.get('type')} {it.get('tgt')}")
+        effect = it.get("effect")
+        if effect is None:
+            effect = ("negated" if negated_flag else "not_required" if not_required else
+                      {"activation": "positive", "inhibition": "negative"}.get(
+                          it.get("type"), "unknown"))
+        if negated_flag:
+            effect = "negated"
+        elif not_required:
+            effect = "not_required"
+        modality = (modality_given or ("negated" if negated_flag else
+                                       "not_required" if not_required else
+                                       "conditional" if it.get("conditions") else
+                                       "hedged" if it.get("uncertain") else "asserted"))
+        uncertain_flag = (bool(it.get("uncertain", False)) and not negated_flag
+                          and not not_required) or unknown_flag
         inter = Interaction(
             id=it.get("id") or f"R{len(ir.interactions)+1:02d}",
             src=it.get("src", ""), tgt=it.get("tgt", ""), type=it.get("type", "unknown"),
             directed=bool(it.get("directed", it.get("type") not in ("binding", "association"))),
-            effect=it.get("effect", "negated" if it.get("negated") else
-                          {"activation": "positive", "inhibition": "negative"}.get(
-                              it.get("type"), "unknown")),
+            effect=effect,
             evidence=evs, conditions=list(it.get("conditions", []) or []),
-            uncertain=bool(it.get("uncertain", False)), mediator=it.get("mediator", ""),
-            negated=bool(it.get("negated", False)),
-            modality=it.get("modality", "negated" if it.get("negated") else
-                            "conditional" if it.get("conditions") else
-                            "hedged" if it.get("uncertain") else "asserted"))
+            uncertain=uncertain_flag, mediator=it.get("mediator", ""),
+            negated=negated_flag, modality=modality, note=it.get("note", ""))
         ir.interactions.append(inter)
-        if inter.uncertain and not inter.negated:
+        if inter.uncertain and not inter.negated and inter.effect != "not_required":
             ir.uncertainties.append(UncertaintyRecord(
                 id=f"U{len(ir.uncertainties)+1:02d}", scope=f"interaction:{inter.id}",
-                kind="low_confidence_relation", detail=it.get("note", "hedged in source"),
+                kind=("unknown_claim" if unknown_flag else "low_confidence_relation"),
+                detail=it.get("note", "hedged in source"),
                 action="dotted_edge_with_question_mark", evidence=evs))
+        if inter.effect == "not_required":
+            ir.uncertainties.append(UncertaintyRecord(
+                id=f"U{len(ir.uncertainties)+1:02d}", scope=f"interaction:{inter.id}",
+                kind="not_required_statement",
+                detail=it.get("note", "source states the factor is not required; "
+                                      "no causal or inhibitory claim is drawn"),
+                action="dotted_edge_with_open_circle", evidence=evs))
         if inter.negated:
             ir.uncertainties.append(UncertaintyRecord(
                 id=f"U{len(ir.uncertainties)+1:02d}", scope=f"interaction:{inter.id}",
@@ -271,11 +345,32 @@ def scaffold(case: Dict[str, Any], base_dir: str) -> Dict[str, Any]:
             entry["info"] = info
         materials.append(entry)
     task = extract.find_task_file(case, base_dir)
+    wo_path, wo_data = extract.find_workorder(case, base_dir)
+    workorder = None
+    if wo_data:
+        workorder = {"path": wo_path or "(embedded in case.json)",
+                     "keys": sorted(wo_data.keys()),
+                     "full_text": json.dumps(wo_data, ensure_ascii=False, indent=2)[:12000],
+                     "note": "Read the full workorder text; the program only merges a few "
+                             "known keys and this field is not a substitute for the file."}
     return {
         "instructions": [
-            "Read the material files listed below and the task statement if present.",
+            "Read the material files listed below, the task statement and the full text of "
+            "artifacts/figure-workorder.json if present (not only fields the program recognised).",
             "Write entities and interactions with verbatim quotes and a locator "
             "(p.N sentence M for PDF, sentence M for text).",
+            "Distinguish semantic classes explicitly: asserted, conditional, hedged (uncertain), "
+            "negated (a stated event that does not occur), not_required (a factor dispensable for "
+            "a process; use type 'requirement', effect/modality 'not_required'), unknown "
+            "(not determined in the source) and unsupported (not backed by the source; will be "
+            "kept as an unresolved record and not drawn).",
+            "Model complexes as entities of type 'complex' with a members list; use type "
+            "'recruitment' for recruitment and 'stabilization' for complex stabilization. Do not "
+            "replace a complex-level statement by a direct relation between its members.",
+            "For transport, point the relation at a compartment entity. 'compartment' on a "
+            "molecule is where it is depicted; leave it unset when only the destination is stated.",
+            "Mark membrane association explicitly (transmembrane / peripheral / associated / "
+            "recruited) instead of treating every membrane-band molecule as transmembrane.",
             "Mark negation, conditions, hedging, conflicting claims and unresolved items "
             "explicitly instead of guessing.",
             "Do not add mechanism steps that the material does not state.",
@@ -284,6 +379,7 @@ def scaffold(case: Dict[str, Any], base_dir: str) -> Dict[str, Any]:
         "case_id": case.get("case_id", ""),
         "materials": materials,
         "task_file": os.path.relpath(task, base_dir).replace("\\", "/") if task else None,
+        "workorder": workorder,
         "entity_hints": case.get("entity_hints", []) or [],
         "template": {"case_id": case.get("case_id", ""), "title": case.get("title", ""),
                      "semantic_review": {"by": "runtime agent", "status": "", "notes": "",

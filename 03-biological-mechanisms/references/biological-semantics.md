@@ -24,11 +24,13 @@
 | `activation` | 促进、上调、诱导、驱动 | 正 |
 | `inhibition` | 抑制、阻遏、降解 | 负 |
 | `expression_regulation` | 调控转录/表达，方向由材料给出 | 正/负 |
+| `requirement` | 必需/非必需陈述（required / not required for） | `positive` 或 `not_required` |
 | `binding` | 物理结合，无方向 | 无 |
 | `phosphorylation` / `dephosphorylation` | 修饰事件 | 无 |
 | `ubiquitination` | 泛素化修饰 | 无 |
-| `transport` | 位置转移（含入核/出核） | 无 |
-| `recruitment` | 招募到某位置/复合物 | 无 |
+| `transport` | 位置转移（含入核/出核），目标为区室实体 | 无 |
+| `recruitment` | 招募到某位置（方向：募集者 → 被募集者） | 无 |
+| `stabilization` | 稳定化复合物（方向：稳定化因子 → 复合物） | 无 |
 | `association` | 仅相关、共变、共定位 | 无 |
 
 **硬规则**：修饰类与结合类关系不得携带 `positive`/`negative`。材料若写「磷酸化激活 X」，应拆成两条：`A —phosphorylation→ X`（修饰）+ `A —activation→ X`（仅当材料同时明确说激活）。仅写「磷酸化」时只画修饰。
@@ -44,18 +46,23 @@
 ## 4. 区室与膜
 
 - 区室来自材料明示（"in the nucleus"、"分泌到胞外"）或 `entity_hints[].compartment`。
-- 未写区室的实体进入 `Unspecified` 带，不得猜。
-- 只有材料明确写跨膜/受体/膜蛋白时，实体才放入 `plasma_membrane` 带；否则 `S205` 报警。
+- 未写区室的实体进入 `Unspecified` / “Compartment not specified” 带，不得猜。
+- 只有材料明确写跨膜/受体/膜整合蛋白（transmembrane、integral membrane、跨膜）时，实体才标 `membrane_association: "transmembrane"`（实线框）；仅写“被募集到质膜”“膜结合”“外周蛋白”时标 `peripheral` / `associated` / `recruited`（虚线框），不得画成跨膜蛋白。
+- `compartment` 表示分子在图上所画的位置。转运关系只给终点时（“Hog1 translocates to the nucleus”），分子实体不填 `compartment`，在 Unspecified 带画到区室的转运箭头；若同时把分子放进目的区室再画到同一区室，`M012` 提示。
+- 复合物是 `type: "complex"` 的实体，`members` 列出成员；复合物层面的陈述指向复合物实体，不改写成成员之间的直接关系。
 - 膜带以双线表示，跨膜事件画成穿过膜带的连线。
 
 ## 5. 条件、否定与不确定性
 
-- **条件**（"under hypoxia"、"in the absence of X"、"当……时"）：关系本身保留，条件写入 `conditions`，图元不变；条件的适用范围以所在分句为准，不向整段外推。原文有没有条件，图上就带不带条件，不得由 Agent 自行补全。
-- **否定**（"A does not activate B"、"A 不能抑制 B"、"A 不激活 B"）：关系保留但 `effect="negated"`、`negated=true`，图元为灰色虚线 + 红色叉号，同时记 `negated_statement` 不确定性。否定关系不得携带正/负极性（`S209` P0）。
+- **条件**（"under hypoxia"、"in the absence of X"、"in this strain"、"当……时"）：关系本身保留，条件写入 `conditions`，图元不变；图注 “Conditions stated in the source” 逐条列出；条件的适用范围以所在分句为准，不向整段外推。原文有没有条件，图上就带不带条件，不得由 Agent 自行补全。
+- **否定事件**（"A does not activate B"、"A 不能抑制 B"、"A 不激活 B"）：关系保留但 `effect="negated"`、`negated=true`，图元为灰色虚线 + 红色叉号，图例 “stated not to occur (negated event)”，同时记 `negated_statement`。否定关系不得携带正/负极性（`S209` P0）。
+- **非必需**（"Msn2 is not required for GPD1 induction"、"dispensable"）：不是否定事件，也不是抑制。写 `type: "requirement"`、`effect="not_required"`、`modality="not_required"`，图元为点线 + 空心圆 + “not required”，图例 “not required (dispensable; no causal claim)”，并记 `not_required_statement`；不得标 “not in source”。
 - **双重否定**（"does not fail to activate"、"不无可能"）：不推断最终极性，记入 `unresolved` 交由复核；不默认按肯定处理。
-- **含糊词**（may / might / could / 可能 / 提示 / 似乎）：`uncertain=true`，图元改虚线并加 `?`，原文极性保留，`S202` 提示复核。
+- **含糊词**（may / might / could / 可能 / 提示 / 似乎）：`uncertain=true`，modality `"hedged"`，图元改点线并加 `?`，原文极性保留，`S202` 提示复核。
+- **unknown**（原文未给出方向、区室、结合位点）：写入 `unresolved`；关系本身若只能保留方向未知则 `modality="unknown"` 并以点线 + `?` 画出，不补造。
+- **unsupported**（原文不支持、无依据或只是推测）：`modality="unsupported"`；不画成关系，作为 `unsupported_claim` 写入 `unresolved` 与 `exceptions`。
 - **矛盾陈述**（同一对实体上相反极性）：两条都保留、都画，`S210`（P2）列出，不自行选一条。
-- **未决项**：端点不唯一、指代不明、双否定等写入 `unresolved`，`S211`（P2）逐条列出，并计入 `run_status.gates["4_pending"]`。
+- **未决项**：端点不唯一、指代不明、双否定、起点区室未声明、直接结合成员未声明等写入 `unresolved`，`S211`（P2）逐条列出，并计入 `run_status.gates["4_pending"]`。
 
 ## 6. 证据的复核状态
 

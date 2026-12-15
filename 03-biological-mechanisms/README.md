@@ -1,6 +1,14 @@
 # BioPath-Skill — 使用说明、依赖与限制
 
-版本：V1.2-RC1（2026-12-15）。本文件面向使用者与维护者，说明如何调用、依赖什么、能做到什么程度。V1.0 / V1.1 的冻结副本与记录保留在工作区 `06-Submission-Versions/`。
+版本：V1.2-RC2（2026-12-15）。本文件面向使用者与维护者，说明如何调用、依赖什么、能做到什么程度。V1.0 / V1.1 / V1.2-RC1 的冻结副本与记录保留在工作区 `06-Submission-Versions/`。
+
+## 0.1 V1.2-RC2 语义与图面修复
+
+- **not_required 与 negated 分开**：`type: "requirement"` + `effect/modality: "not_required"` 画成点线 + 空心圆 + “not required”，图例写 “not required (dispensable; no causal claim)”；否证事件仍是虚线 + 红叉，且不再在图面写 “not in source”。
+- **复合物 / 募集 / 稳定化**：`complex` 实体带 `members`；`recruitment`（带 `R` 徽标）、`stabilization`（带 `S` 徽标、指向复合物）；不把复合物陈述改写成成员直连。
+- **转运与膜关联**：转运目标为区室实体；起点区室未声明时分子留在 Unspecified 带（`M012` 提示）；`membrane_association` 区分 transmembrane（实线框）与 peripheral/associated/recruited（虚线框，`S215` P2），不再一律报 `S205`。
+- **图面**：区室带增加 0.42 标签头（`G115`）；跨带边按车道错开（`G116` 提示仍共线的段）；图注逐条列出原文条件。
+- **workorder**：运行时 Agent 必须阅读 workorder 全文；`scaffold` 输出其全文与键名。
 
 ## 0. 官方运行时约定（已按 2026-12-15 公开资源核对）
 
