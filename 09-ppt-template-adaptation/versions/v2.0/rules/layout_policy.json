@@ -1,0 +1,28 @@
+{
+  "version": "1.0",
+  "weights": {"role": 0.34, "placeholder": 0.26, "space": 0.22, "style": 0.18},
+  "penalties": {"overflow": 0.55, "distort": 0.30},
+  "space": {"min_fill": 0.35, "max_fill": 0.92, "ideal_fill": 0.72},
+  "overflow": {"hard_limit": 1.0, "autofit_start": 0.92, "autofit_floor": 0.80},
+  "constraints": {
+    "keep_source_order": true,
+    "keep_source_text": true,
+    "never_split_section_from_following_page": true,
+    "require_title_on_content_pages": true,
+    "prefer_native_objects": true
+  },
+  "role_hints": {
+    "title": ["title", "cover", "封面", "标题"],
+    "section": ["section", "transition", "章节", "过渡"],
+    "content": ["content", "body", "title and content", "正文", "内容"],
+    "two_content": ["two content", "comparison", "两栏", "对比"],
+    "image": ["picture", "image", "photo", "图片", "图"],
+    "blank": ["blank", "空白"]
+  },
+  "degradation": {
+    "on_missing_image": "drop_shape_and_report",
+    "on_missing_font": "keep_text_report_substitution",
+    "on_layout_shortage": "reuse_nearest_role_layout",
+    "on_overflow": "norm_autofit_then_report"
+  }
+}
