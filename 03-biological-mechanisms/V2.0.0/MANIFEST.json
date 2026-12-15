@@ -1,0 +1,128 @@
+{
+  "name": "biopath-skill",
+  "version": "V2.0.0",
+  "attempt": "Independent-Attempt-05",
+  "created_at": "2026-12-15",
+  "file_count": 22,
+  "total_bytes": 340327,
+  "max_file_bytes": 40046,
+  "limits": {
+    "max_files": 50,
+    "max_file_bytes": 512000,
+    "max_total_bytes": 2097152,
+    "symlinks": "forbidden"
+  },
+  "files": [
+    {
+      "path": "GITHUB_URL.txt",
+      "bytes": 120,
+      "sha256": "1ae7328e0af5e3621541cf2526f7bccd43af7b7c4567dc1cc01a68ba3b230a09"
+    },
+    {
+      "path": "README.md",
+      "bytes": 11030,
+      "sha256": "65d80ddd217e3fc47bca03abf999228b0786bb02596dc8203de4e4947b5d5c13"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 21098,
+      "sha256": "d15e1cb0bbc67202eb448cbb104b307f5652f5046a281139ac568dbf6ec8fc8d"
+    },
+    {
+      "path": "examples/minimal-example.md",
+      "bytes": 3335,
+      "sha256": "91a6beb691fe191bccf1febaf87d615e90812c2261545fb2c2a8672934858526"
+    },
+    {
+      "path": "examples/minimal-input.json",
+      "bytes": 1203,
+      "sha256": "77b7cb8813fb7445980c5d63413e4d95697e089f9a8b1cc8e8e5ebbf86066191"
+    },
+    {
+      "path": "examples/minimal-materials.md",
+      "bytes": 205,
+      "sha256": "b7cc69b0ceb795573b88c680679b26dc581debac3e104a6033e4da44a70aa60f"
+    },
+    {
+      "path": "references/biological-semantics.md",
+      "bytes": 6874,
+      "sha256": "b3aab626e001dc018713912893c5d22f890f6ab5681194180f06eb1dd3a027ea"
+    },
+    {
+      "path": "references/drawing-rules.md",
+      "bytes": 6811,
+      "sha256": "1285aea4732eb33bc1a05a8ea57cd30db7910423d80d3529c4ccf20fbcc48ff7"
+    },
+    {
+      "path": "references/evidence-rules.md",
+      "bytes": 6228,
+      "sha256": "4c26c885cd75d05810ca322919a8026b0a7f39f84cf9a3a90d4cbec4bf1262b6"
+    },
+    {
+      "path": "references/failure-handling.md",
+      "bytes": 5226,
+      "sha256": "6b7d6e455a56a86d31732a6e6e1121279b6b36d2773e895090d2ec5531d859c6"
+    },
+    {
+      "path": "references/runtime-contract.md",
+      "bytes": 6693,
+      "sha256": "9607926112a95bb90c1b88dbf446de385139812c32aba402200e5b5986742d84"
+    },
+    {
+      "path": "scripts/agent_model.py",
+      "bytes": 31313,
+      "sha256": "6986136ce3ec29d001423fdf41517b8398c5c340cbc213104ae6e3e3807a54ff"
+    },
+    {
+      "path": "scripts/bioir.py",
+      "bytes": 15428,
+      "sha256": "5edb8b0d64a9d152800962c66404c19c5fa5c44e48a2a8f877d87b3822f86f9c"
+    },
+    {
+      "path": "scripts/biopath.py",
+      "bytes": 40046,
+      "sha256": "2a67ec490c96b852a92724cd8ca5354c7ab45acab9b52a33a4fd0274aa2bfe65"
+    },
+    {
+      "path": "scripts/contract_adapter.py",
+      "bytes": 26010,
+      "sha256": "a8a205da937489d46d65923c2ce05937d9ea5531ba8c7828aa99dafec7a5f4bc"
+    },
+    {
+      "path": "scripts/edit.py",
+      "bytes": 26011,
+      "sha256": "cb3aa382250a68e725aa9d9a87ff054087da3e1dcf4848bef5168d9ea0a7cb69"
+    },
+    {
+      "path": "scripts/extract.py",
+      "bytes": 19098,
+      "sha256": "a6fb4e9dbbf8a64fae68cc85c532744c9fea73a49be3b77e8ae47667235350bc"
+    },
+    {
+      "path": "scripts/layout.py",
+      "bytes": 24642,
+      "sha256": "293edbd72d8b74b120d9657bc93a63d6caddac6744cf8461e655a7f562779703"
+    },
+    {
+      "path": "scripts/render.py",
+      "bytes": 27787,
+      "sha256": "77c263ddbe4156ca5e35ca50bb52a33a4ce82ef9659a98d47103df50cc8e0231"
+    },
+    {
+      "path": "scripts/selfcheck.py",
+      "bytes": 18726,
+      "sha256": "c7912144143211f6dcdd8028ff1b70f74567ff44ee05b1801e15ca550535e436"
+    },
+    {
+      "path": "scripts/semantics.py",
+      "bytes": 24377,
+      "sha256": "c4ccd702d531b35e163f48f303cd0ecf2a5d6d59ffe35316781ed65d541b992b"
+    },
+    {
+      "path": "scripts/validate.py",
+      "bytes": 18066,
+      "sha256": "bdf893b1daeabf686834bd78c04249276497d23823df118df204d9ec60cdd24a"
+    }
+  ],
+  "manifest_sha256": "4f7117532d7f2a030a7d4121ada6e4189c98db07e3c7ec799d6ae347aef1e93e"
+}

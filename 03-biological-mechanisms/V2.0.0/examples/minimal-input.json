@@ -1,0 +1,27 @@
+{
+  "case_id": "example-minimal",
+  "title": "DNA damage response (minimal example)",
+  "materials": [
+    {"path": "minimal-materials.md", "source_type": "authored-example"}
+  ],
+  "entity_hints": [
+    {"id": "ATM", "name": "ATM", "type": "protein", "compartment": "nucleus"},
+    {"id": "TP53", "name": "TP53 protein", "type": "protein", "compartment": "nucleus",
+     "aliases": ["TP53"]},
+    {"id": "CDKN1A", "name": "CDKN1A", "type": "protein", "compartment": "nucleus"},
+    {"id": "CDK2_CyclinE", "name": "CDK2-CyclinE", "type": "complex", "compartment": "nucleus"},
+    {"id": "DNA_damage", "name": "DNA damage", "type": "process"}
+  ],
+  "output_contract": {
+    "fields": [
+      {"name": "case_id", "type": "string", "required": true},
+      {"name": "status", "type": "string", "required": true},
+      {"name": "figure_svg", "type": "path", "required": true},
+      {"name": "figure_png", "type": "path", "required": true},
+      {"name": "figure_pdf", "type": "path", "required": true},
+      {"name": "entities", "type": "array", "required": true},
+      {"name": "relations", "type": "array", "required": true},
+      {"name": "sources", "type": "array", "required": true}
+    ]
+  }
+}
