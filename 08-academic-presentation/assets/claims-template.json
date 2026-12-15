@@ -1,0 +1,31 @@
+{
+  "_schema": "scholar-narrative/claims/v1",
+  "deck_title": "One sentence title of the talk",
+  "deck_subtitle": "Venue - duration - slide count",
+  "fixed_slides": 2,
+  "backup_capacity": 2,
+  "claims": [
+    {
+      "claim_id": "C-problem",
+      "stage": "problem",
+      "tags": ["background"],
+      "mandatory": true,
+      "backup": false,
+      "slide_title": "Short headline that states the point, not the topic",
+      "slide_message": "One sentence a listener can repeat after the talk.",
+      "bullets": [
+        "First support line, with every number traceable to the cited unit",
+        "Second support line"
+      ],
+      "figure": "figures/fig1.png",
+      "evidence": ["S1-P3", "F2-Fig.1"],
+      "conditions": "Scope of the measurement, stated as in the source",
+      "note": "What to say out loud on this slide, and why it is ordered this way.",
+      "agent_review": "Checked against S1-P3 and the Fig. 1 caption: the paraphrase matches the reported values and scope.",
+      "qa_answer": "One-paragraph answer if this slide is challenged.",
+      "transition": "Sentence that leads into the next slide.",
+      "caveat": null,
+      "depends_on": []
+    }
+  ]
+}
