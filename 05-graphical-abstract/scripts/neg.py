@@ -418,6 +418,74 @@ def _to_float(s):
         return None
 
 
+def _resolve_pointer(data, pointer):
+    """Strict JSON Pointer (RFC 6901): no fallback to a parent or the whole file."""
+    node = data
+    for raw in pointer.split("/")[1:]:
+        tok = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, list):
+            if not re.fullmatch(r"\d+", tok):
+                return False, None
+            idx = int(tok)
+            if idx >= len(node):
+                return False, None
+            node = node[idx]
+        elif isinstance(node, dict):
+            if tok not in node:
+                return False, None
+            node = node[tok]
+        else:
+            return False, None
+    return True, node
+
+
+def _strict_scope(mat, locator):
+    """Text a locator names exactly; out-of-range or unknown locators are errors."""
+    kind = mat.get("kind")
+    loc = (locator or "").strip()
+    if kind == "text":
+        lines = (mat.get("text") or "").splitlines()
+        if not loc:
+            return True, "\n".join(lines), None
+        m = re.fullmatch(r"L(\d+)", loc)
+        if not m:
+            return False, "", "locator_invalid"
+        n = int(m.group(1))
+        if not (1 <= n <= len(lines)):
+            return False, "", "locator_out_of_range"
+        return True, lines[n - 1], None
+    if kind == "pdf":
+        pages = mat.get("pages") or []
+        if not loc:
+            return True, "\n".join(p.get("text", "") for p in pages), None
+        m = re.fullmatch(r"p(\d+)(?::L(\d+))?", loc)
+        if not m:
+            return False, "", "locator_invalid"
+        pi = int(m.group(1)) - 1
+        if not (0 <= pi < len(pages)):
+            return False, "", "locator_out_of_range"
+        ptxt = pages[pi].get("text", "")
+        if m.group(2):
+            lines = ptxt.splitlines()
+            n = int(m.group(2))
+            if not (1 <= n <= len(lines)):
+                return False, "", "locator_out_of_range"
+            return True, lines[n - 1], None
+        return True, ptxt, None
+    if kind == "json":
+        if not loc:
+            return True, json_dumps(mat.get("data")), None
+        if not loc.startswith("/"):
+            return False, "", "locator_invalid"
+        ok, val = _resolve_pointer(mat.get("data"), loc)
+        if not ok:
+            return False, "", "pointer_not_found"
+        return True, json_dumps(val), None
+    if kind == "svg":
+        return True, " ".join(o.get("text", "") for o in mat.get("objects", [])), None
+    return True, str(mat.get("text", ""))[:200000], None
+
+
 def verify_measurement(mat, locator, value, unit="", column=None):
     """Check a number at the *declared* cell/line, not anywhere in the file.
 
@@ -467,16 +535,28 @@ def verify_measurement(mat, locator, value, unit="", column=None):
                     col = c
                     break
         if ut:
-            ht = _unit_tokens(col)
-            pct_ok = (ut == {"%"}) and any(t.startswith(("pct", "percent")) for t in ht)
-            if ht and not (ut & ht) and not pct_ok:
+            # full unit semantics: symbols and exponents must agree, not just tokens
+            uf = core.unit_factors(unit)
+            hf = core.unit_factors(col)
+            # column headers often write denominator units without a minus sign
+            # (flux_L_m2_h == L m-2 h-1): compare symbols and absolute exponents,
+            # so h-1 vs s-1 still disagrees while m2 vs m-2 matches
+            compat = bool(uf) and bool(hf) and set(uf) == set(hf) and all(
+                abs(uf[k]) == abs(hf[k]) for k in uf)
+            if uf and hf and not compat:
                 return {"status": "unit_mismatch_in_column_header",
                         "detail": {"row": idx, "column": col, "unit": unit,
-                                   "header_tokens": sorted(ht)}}
+                                   "declared_factors": uf, "header_factors": hf}}
+            if uf and not hf and not (ut & _unit_tokens(col)):
+                return {"status": "unit_unverifiable_in_column_header",
+                        "detail": {"row": idx, "column": col, "unit": unit,
+                                   "note": "column header carries no recognised unit"}}
         return {"status": "verified_in_source",
                 "detail": {"row": idx, "column": col, "cell": row.get(col)}}
-    ctx = locate_context(mat, locator, window=1)
-    found = [n for n in number_units(ctx) if _num_equal(n["value"], target)]
+    ok_scope, scope, why = _strict_scope(mat, locator)
+    if not ok_scope:
+        return {"status": why, "detail": {"locator": locator}}
+    found = [n for n in number_units(scope) if _num_equal(n["value"], target)]
     if found:
         if unit:
             ut = _unit_tokens(unit)
@@ -485,7 +565,7 @@ def verify_measurement(mat, locator, value, unit="", column=None):
                 return {"status": "unit_mismatch",
                         "detail": {"locator": locator, "claim_unit": unit}}
         return {"status": "verified_in_source", "detail": {"locator": locator}}
-    whole = (str(mat.get("text", ""))[:200000] + " " + json_dumps(mat.get("rows") or []))
+    whole = _mat_text(mat)
     elsewhere = any(_num_equal(n["value"], target) for n in number_units(whole))
     if elsewhere:
         return {"status": "value_at_other_locator",

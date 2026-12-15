@@ -11,7 +11,7 @@
       "evidence": [
         "s_wet"
       ],
-      "status": "completed"
+      "status": "supported"
     },
     {
       "claim_id": "c_flux",
@@ -19,7 +19,7 @@
       "evidence": [
         "s_flux"
       ],
-      "status": "completed"
+      "status": "supported"
     },
     {
       "claim_id": "c_deg",
@@ -27,7 +27,7 @@
       "evidence": [
         "s_deg"
       ],
-      "status": "completed"
+      "status": "supported"
     },
     {
       "claim_id": "c_concl",
@@ -35,7 +35,7 @@
       "evidence": [
         "s_cond"
       ],
-      "status": "completed"
+      "status": "supported"
     }
   ],
   "sources": [
@@ -93,6 +93,22 @@
       "item": "claim_uncertainty",
       "claim_id": "c_concl",
       "detail": "biofouling resistance untested"
+    },
+    {
+      "source": "neg",
+      "item": "number_not_verified",
+      "detail": {
+        "type": "number_not_verified",
+        "measurement": "m_bare",
+        "value": "300",
+        "file": "study.md",
+        "locator": "L29",
+        "status": "value_at_other_locator",
+        "detail": {
+          "locator": "L29",
+          "note": "value found elsewhere in the file"
+        }
+      }
     }
   ],
   "change_records": null,
@@ -100,8 +116,8 @@
     {
       "role": "svg",
       "name": "graphical_abstract.svg",
-      "bytes": 20386,
-      "sha256": "e7d1d5187f01e1f82ab5c41d587c9d32a0f7a3294ac8d91295b747f338084b81"
+      "bytes": 20516,
+      "sha256": "794c8bf8b0dc3b141007c0685b2b701ce2a05bfccd7eb1381d0773bcb996e28a"
     },
     {
       "role": "png",
@@ -113,7 +129,7 @@
       "role": "pdf",
       "name": "graphical_abstract.pdf",
       "bytes": 55127,
-      "sha256": "397f502dd4c44ae7177b35f9ae0adbb884c903d925285acf664bb84114b6f95b"
+      "sha256": "50770ae831adbf45df1cb5e5fff0d5d45359b3d8f546ecdfbdc15b1df505cbcd"
     }
   ],
   "compression": {
@@ -152,6 +168,22 @@
         "item": "claim_uncertainty",
         "claim_id": "c_concl",
         "detail": "biofouling resistance untested"
+      },
+      {
+        "source": "neg",
+        "item": "number_not_verified",
+        "detail": {
+          "type": "number_not_verified",
+          "measurement": "m_bare",
+          "value": "300",
+          "file": "study.md",
+          "locator": "L29",
+          "status": "value_at_other_locator",
+          "detail": {
+            "locator": "L29",
+            "note": "value found elsewhere in the file"
+          }
+        }
       }
     ],
     "change_records": null
@@ -178,6 +210,22 @@
         "item": "claim_uncertainty",
         "claim_id": "c_concl",
         "detail": "biofouling resistance untested"
+      },
+      {
+        "source": "neg",
+        "item": "number_not_verified",
+        "detail": {
+          "type": "number_not_verified",
+          "measurement": "m_bare",
+          "value": "300",
+          "file": "study.md",
+          "locator": "L29",
+          "status": "value_at_other_locator",
+          "detail": {
+            "locator": "L29",
+            "note": "value found elsewhere in the file"
+          }
+        }
       }
     ],
     "change_records": null
@@ -260,5 +308,9 @@
   "figure_svg": "figure.svg",
   "figure_png": "figure.png",
   "print_pdf": "figure_print.pdf",
-  "contract_conflicts": []
+  "contract_conflicts": [],
+  "skill": {
+    "name": "sci-graph-abstract",
+    "version": "2.0.0"
+  }
 }

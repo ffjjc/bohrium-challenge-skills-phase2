@@ -212,24 +212,66 @@ def _fmt(v):
     return ("%.2f" % v).rstrip("0").rstrip(".")
 
 
+def bar_axis(values):
+    """Shared data range for bar charts: always includes the zero baseline."""
+    vals = list(values)
+    vmax = max([0.0] + vals)
+    vmin = min([0.0] + vals)
+    return vmin, vmax
+
+
+def bar_geometry(value, vmin, vmax, py, ph):
+    """One data-coordinate transform used for drawing, checking and editing.
+
+    Returns ``(y_top, y_bottom, px_per_unit, y_zero)``. Positive bars grow up
+    from the zero baseline, negative bars grow down; all-zero data gives
+    zero-height bars at the baseline (y_top == y_bottom), not a full-height bar.
+    """
+    span = vmax - vmin
+    y_zero = py + ph - ph * ((0.0 - vmin) / span) if span > 1e-12 else py + ph
+    if span <= 1e-12:
+        return y_zero, y_zero, 0.0, y_zero
+    px_per_unit = ph / span
+    yv = py + ph - ph * ((value - vmin) / span)
+    return min(yv, y_zero), max(yv, y_zero), px_per_unit, y_zero
+
+
+def _bar_value(v):
+    try:
+        f = float(str(v).strip())
+    except (TypeError, ValueError):
+        return None
+    if f != f or f in (float("inf"), float("-inf")):
+        return None
+    return f
+
+
 def draw_bar_chart(scene, box, measurements, panel_id, sem):
     vals = []
     for m in measurements:
-        try:
-            v = float(str(m["value"]).strip())
-        except (TypeError, ValueError):
-            continue
+        v = _bar_value(m.get("value"))
+        if v is None:
+            continue          # missing / non-numeric / NaN / Inf: not a zero
         vals.append((m.get("label") or m["id"], v, m.get("unit") or "", m.get("group") or "", m["id"]))
     if not vals:
         return None
+    dims = {}
+    for _, _, u, _, _ in vals:
+        if u:
+            dims.setdefault(tuple(sorted(core.unit_factors(u).items())), []).append(u)
+    if len(dims) > 1:
+        # different dimensions cannot share one axis; the caller reports it
+        raise ValueError("mixed dimensions on one axis: %s"
+                         % ", ".join(sorted({u for _, _, u, _, _ in vals})))
     pad_l, pad_r, pad_t, pad_b = 54, 16, 24, 34
     px, py = box["x"] + pad_l, box["y"] + pad_t
     pw = max(10, box["w"] - pad_l - pad_r)
     ph = max(10, box["h"] - pad_t - pad_b)
-    vmax = max(v for _, v, _, _, _ in vals)
-    vmin = min(0.0, min(v for _, v, _, _, _ in vals))
-    span = (vmax - vmin) or 1.0
-    y0 = py + ph * (vmax / span if vmax else 0)
+    vmin, vmax = bar_axis([v for _, v, _, _, _ in vals])
+    span = vmax - vmin
+    zero_span = span <= 1e-12
+    display_span = span if not zero_span else 1.0
+    _t, _b, _s, y0 = bar_geometry(0.0, vmin, vmax, py, ph)
 
     scene.add("line", core.rect(0, 0, 0, 0), sid="axis-y", z=sem.get("z", 20), panel=panel_id,
               x1=px, y1=py, x2=px, y2=py + ph, stroke=PALETTE["ink2"], stroke_width=1.0,
@@ -239,8 +281,11 @@ def draw_bar_chart(scene, box, measurements, panel_id, sem):
               sem={"kind": "decorative"})
     ticks = 4
     for i in range(ticks + 1):
-        tv = vmin + span * i / ticks
-        ty = py + ph - ph * (tv - vmin) / span
+        if zero_span:
+            tv, ty = 0.0, y0
+        else:
+            tv = vmin + display_span * i / ticks
+            ty = py + ph - ph * ((tv - vmin) / display_span)
         scene.add("line", core.rect(0, 0, 0, 0), sid="grid", z=sem.get("z", 18), panel=panel_id,
                   x1=px, y1=ty, x2=px + pw, y2=ty, stroke=PALETTE["grid"], stroke_width=1.0,
                   sem={"kind": "decorative"})
@@ -249,26 +294,31 @@ def draw_bar_chart(scene, box, measurements, panel_id, sem):
                   lines=[_fmt(tv)], sem={"kind": "decorative"})
 
     bw = pw / (len(vals) * 1.6)
-    px_per_unit = ph / span
+    px_per_unit = (ph / span) if span > 1e-12 else 0.0
+    max_neg = min([0.0] + [v for _, v, _, _, _ in vals]) < -1e-12
     for i, (label, v, unit, grp, mid) in enumerate(vals):
         cx = px + pw * (i + 0.5) / len(vals)
-        top = py + ph - ph * (v - vmin) / span
+        y_top, y_bot, _ppu, _yz = bar_geometry(v, vmin, vmax, py, ph)
+        h = abs(y_bot - y_top)
         color = PALETTE["chart2"] if grp in ("bare", "b", "condition_b") else PALETTE["chart1"]
-        scene.add("rect", core.rect(cx - bw / 2, min(top, y0), bw, abs(y0 - top)),
+        scene.add("rect", core.rect(cx - bw / 2, y_top, bw, h),
                   sid="bar-" + str(i), z=sem.get("z", 22), panel=panel_id, rx=1.5,
                   fill=color, stroke="none", stroke_width=0,
                   sem=dict(sem, measurement_id=mid), bar_value=v,
-                  data={"bar_value": _fmt(v), "measurement_id": mid, "baseline": _fmt(y0),
-                        "px_per_unit": "%.6f" % px_per_unit, "bar_index": i})
-        scene.add("text", core.rect(cx, min(top, y0) - 5, 0, 0), sid="barval-" + str(i),
+                  data={"bar_value": _fmt(v), "measurement_id": mid, "baseline": "%.2f" % y0,
+                        "px_per_unit": "%.6f" % px_per_unit, "bar_index": i,
+                        "value_zero": "%.2f" % _yz})
+        label_y = (y_top - 5) if v >= 0 else (y_bot + 9)
+        scene.add("text", core.rect(cx, label_y, 0, 0), sid="barval-" + str(i),
                   z=sem.get("z", 23), panel=panel_id, text=_fmt(v), size=8.4, fill=PALETTE["ink"],
                   anchor="middle", bold=True, lines=[_fmt(v)],
                   data={"role": "bar_value_label", "bar_id": "rect-bar-%d" % i,
                         "measurement_id": mid, "value": _fmt(v)},
                   sem={"kind": "decorative", "measurement_id": mid,
                        "bar_id": "rect-bar-%d" % i})
-        lab = label if len(str(label)) <= 13 else str(label)[:12] + "…"
-        scene.add("text", core.rect(cx, y0 + 13, 0, 0), sid="barlab-" + str(i), z=sem.get("z", 23),
+        lab = label if len(str(label)) <= 13 else str(label)[:12] + "\u2026"
+        scene.add("text", core.rect(cx, (py + ph + 13) if not max_neg else (py + ph + 13), 0, 0),
+                  sid="barlab-" + str(i), z=sem.get("z", 23),
                   panel=panel_id, text=lab, size=8.2, fill=PALETTE["ink2"], anchor="middle",
                   lines=[lab], sem={"kind": "decorative"})
     unit = next((u for _, _, u, _, _ in vals if u), "")
@@ -276,7 +326,110 @@ def draw_bar_chart(scene, box, measurements, panel_id, sem):
         scene.add("text", core.rect(px - 48, py - 7, 0, 0), sid="unit", z=sem.get("z", 22),
                   panel=panel_id, text=unit, size=8.0, fill=PALETTE["muted"], anchor="start",
                   lines=[unit], sem={"kind": "decorative"})
-    return {"n": len(vals), "vmax": vmax, "vmin": vmin, "plot_box": core.rect(px, py, pw, ph)}
+    return {"n": len(vals), "vmax": vmax, "vmin": vmin, "span": span,
+            "plot_box": core.rect(px, py, pw, ph), "baseline_y": y0,
+            "px_per_unit": px_per_unit}
+
+
+def draw_line_chart(scene, box, measurements, panel_id, sem):
+    """Continuous trend chart: x from the measurement order (or numeric x),
+    y from the measurement value. Points of different groups are never joined
+    into one curve, and no interpolation or regression is added."""
+    pts = []
+    for i, m in enumerate(measurements):
+        v = _bar_value(m.get("value"))
+        if v is None:
+            continue
+        xv = _bar_value(m.get("x")) if m.get("x") is not None else float(i)
+        if xv is None:
+            xv = float(i)
+        pts.append({"x": xv, "y": v, "label": m.get("label") or m["id"],
+                    "group": m.get("group") or "", "id": m["id"],
+                    "unit": m.get("unit") or ""})
+    if len(pts) < 2:
+        return None
+    dims = {}
+    for q in pts:
+        if q["unit"]:
+            dims.setdefault(tuple(sorted(core.unit_factors(q["unit"]).items())), []).append(q["unit"])
+    if len(dims) > 1:
+        raise ValueError("mixed dimensions on one axis: %s"
+                         % ", ".join(sorted({q["unit"] for q in pts})))
+    pad_l, pad_r, pad_t, pad_b = 54, 16, 24, 34
+    px, py = box["x"] + pad_l, box["y"] + pad_t
+    pw = max(10, box["w"] - pad_l - pad_r)
+    ph = max(10, box["h"] - pad_t - pad_b)
+    xs = [q["x"] for q in pts]
+    ys = [q["y"] for q in pts]
+    xmin, xmax = min(xs), max(xs)
+    if xmax - xmin <= 1e-12:
+        xmax = xmin + 1.0
+    ymin, ymax = min(ys), max(ys)
+    if ymax - ymin <= 1e-12:
+        pad = abs(ymax) * 0.1 if ymax else 1.0
+        ymin, ymax = ymin - pad, ymax + pad
+    else:
+        pad = (ymax - ymin) * 0.12
+        ymin, ymax = ymin - pad, ymax + pad
+
+    def sx(xv):
+        return px + pw * (xv - xmin) / (xmax - xmin)
+
+    def sy(yv):
+        return py + ph - ph * (yv - ymin) / (ymax - ymin)
+
+    scene.add("line", core.rect(0, 0, 0, 0), sid="axis-y", z=sem.get("z", 20), panel=panel_id,
+              x1=px, y1=py, x2=px, y2=py + ph, stroke=PALETTE["ink2"], stroke_width=1.0,
+              sem={"kind": "decorative"})
+    scene.add("line", core.rect(0, 0, 0, 0), sid="axis-x", z=sem.get("z", 20), panel=panel_id,
+              x1=px, y1=py + ph, x2=px + pw, y2=py + ph, stroke=PALETTE["ink2"], stroke_width=1.0,
+              sem={"kind": "decorative"})
+    for i in range(5):
+        tv = ymin + (ymax - ymin) * i / 4
+        ty = sy(tv)
+        scene.add("line", core.rect(0, 0, 0, 0), sid="grid", z=sem.get("z", 18), panel=panel_id,
+                  x1=px, y1=ty, x2=px + pw, y2=ty, stroke=PALETTE["grid"], stroke_width=1.0,
+                  sem={"kind": "decorative"})
+        scene.add("text", core.rect(px - 6, ty + 3.2, 0, 0), sid="tick", z=sem.get("z", 21),
+                  panel=panel_id, text=_fmt(tv), size=8.2, fill=PALETTE["muted"], anchor="end",
+                  lines=[_fmt(tv)], sem={"kind": "decorative"})
+    # connect points only within one group, in x order
+    order = sorted(range(len(pts)), key=lambda i: (pts[i]["group"], pts[i]["x"], i))
+    prev = None
+    segs = 0
+    for idx in order:
+        q = pts[idx]
+        if prev is not None and prev["group"] == q["group"] and q["x"] >= prev["x"]:
+            scene.add("line", core.rect(0, 0, 0, 0), sid="trend-" + str(segs), z=sem.get("z", 21),
+                      panel=panel_id, x1=sx(prev["x"]), y1=sy(prev["y"]),
+                      x2=sx(q["x"]), y2=sy(q["y"]), stroke=PALETTE["chart1"], stroke_width=2.0,
+                      sem={"kind": "decorative"}, data={"group": q["group"], "segment": segs})
+            segs += 1
+        prev = q
+    for idx, q in enumerate(pts):
+        cx, cy = sx(q["x"]), sy(q["y"])
+        color = PALETTE["chart2"] if q["group"] in ("bare", "b", "condition_b") else PALETTE["chart1"]
+        scene.add("circle", core.rect(cx - 3.2, cy - 3.2, 6.4, 6.4), sid="point-" + str(idx),
+                  z=sem.get("z", 23), panel=panel_id, r=3.2, fill=color, stroke="white",
+                  stroke_width=1.0, sem=dict(sem, measurement_id=q["id"]),
+                  data={"x": "%.4f" % q["x"], "y": "%.4f" % q["y"], "measurement_id": q["id"],
+                        "group": q["group"], "px_per_x": "%.4f" % (pw / (xmax - xmin)),
+                        "px_per_y": "%.4f" % (ph / (ymax - ymin)), "x0": "%.2f" % px,
+                        "y0": "%.2f" % (py + ph)})
+        scene.add("text", core.rect(cx, cy - 8, 0, 0), sid="pointval-" + str(idx),
+                  z=sem.get("z", 24), panel=panel_id, text=_fmt(q["y"]), size=8.0,
+                  fill=PALETTE["ink"], anchor="middle", lines=[_fmt(q["y"])],
+                  data={"role": "point_value_label", "point_id": "circle-point-%d" % idx,
+                        "measurement_id": q["id"], "value": _fmt(q["y"])},
+                  sem={"kind": "decorative", "measurement_id": q["id"]})
+    unit = next((q["unit"] for q in pts if q["unit"]), "")
+    if unit:
+        scene.add("text", core.rect(px - 48, py - 7, 0, 0), sid="unit", z=sem.get("z", 22),
+                  panel=panel_id, text=unit, size=8.0, fill=PALETTE["muted"], anchor="start",
+                  lines=[unit], sem={"kind": "decorative"})
+    return {"kind": "line", "n": len(pts), "segments": segs,
+            "x_range": [xmin, xmax], "y_range": [ymin, ymax],
+            "plot_box": core.rect(px, py, pw, ph)}
 
 
 def draw_legend(scene, box, entries, panel_id):
@@ -534,6 +687,7 @@ def build(graph, ecc, canvas, font, style=None):
     legend_drawn = list(legend_entries)   # drawn once, in the footer
     omitted_claims = []
     captionised = []
+    chart_warnings = []
     for p, box in zip(panels, boxes):
         pid = pid_map.get(p.get("key", p["id"]))
         inner = core.rect(box["x"] + 14, box["y"] + 12, box["w"] - 28, box["h"] - 24)
@@ -556,8 +710,17 @@ def build(graph, ecc, canvas, font, style=None):
             chart_box = core.rect(body["x"], body["y"] + 2, body["w"], max(90, body["h"] * 0.70))
             sem = {"kind": "scientific", "claim_id": (p.get("points") or [None])[0],
                    "panel": pid, "z": 24}
-            draw_bar_chart(scene, chart_box, plottable, pid, sem)
-            note_y = chart_box["y"] + chart_box["h"] + 10
+            try:
+                if p.get("chart") == "line":
+                    draw_line_chart(scene, chart_box, plottable, pid, sem)
+                else:
+                    draw_bar_chart(scene, chart_box, plottable, pid, sem)
+                note_y = chart_box["y"] + chart_box["h"] + 10
+            except ValueError as exc:
+                # different dimensions cannot share an axis: no chart, stated reason
+                chart_warnings.append({"type": "mixed_dimensions_on_one_axis",
+                                       "panel": p.get("id"), "detail": str(exc)})
+                note_y = body["y"] + body["h"] + 10
         else:
             if ents:
                 k = len(ents)
@@ -668,7 +831,7 @@ def build(graph, ecc, canvas, font, style=None):
                                   for l in lines] or [0.0])
 
     return scene.to_dict(), {"profile": profile, "panel_count": n, "canvas": canvas,
-                             "legend": legend_entries, "omitted_claims": omitted_claims,
+                             "legend": legend_entries, "omitted_claims": omitted_claims, "chart_warnings": chart_warnings,
                              "caption_claims_drawn": sorted(set(captionised)),
                              "conditions_printed": [c["id"] for c in cond_claims],
                              "conditions_truncated": False,

@@ -170,3 +170,14 @@ python scripts/validate_evidence.py --evidence-map out/evidence_map.json \
 | FIN-02 | 最终状态统一 | M9b 证据校验失败 → `result.json` 降为 `partial` 并写 `evidence_check_failed`（含问题清单）；预算耗尽同样经 `finalize_result.apply_update` 改写；顶层 `status`、`outputs`/`contract_values` 中每个 `status` 字段同步，不再出现顶层与契约字段互相矛盾 |
 | FIN-03 | 多来源摘录联合判定 | 同一 claim 引用多个 passage（如结果段与摘要）时，`number_outside_cited_passage` 只在**所有**已绑定来源的摘录都没有该数字时才告警，且只告警一次；数字必须出现在至少一条已绑定摘录中 |
 | FIN-04 | 文档更正 | 明确编辑路径不运行 V01–V18，`validation.note` 写明只跑了 change_records/几何同步/像素比对；lxml 仅为编辑分支依赖；V01–V14 表述统一为 V01–V18 |
+
+## 13. 2.0.0 变更记录
+
+- V2-01/02/03 柱状图统一数据坐标变换：零基线始终参与坐标范围；全零数据画零高度柱；负值柱从基线向下；kg 与 s 等不同量纲不得共用一条轴（NEG 阶段按单位量纲拒绝，绘图阶段抛出并记 `layout_report.chart_warnings`）。
+- V2-04 单位校验比较完整量纲与指数：`L m-2 h-1` ≠ `L m-2 s-1`；列名写成 `flux_L_m2_h` 时允许无负号写法，但符号与绝对指数必须一致。
+- V2-05/06/07 定位严格化：文本 `L<n>`/PDF `p<n>:L<m>` 越界或不存在返回 `locator_out_of_range`/`locator_invalid`；PDF 指定行时只核对该行；JSON Pointer 严格解析，路径不存在返回 `pointer_not_found`，不回退父节点或全文。
+- V2-08 `sync_status_fields` 只同步总体状态（根 `status`、`report.status`、`outputs`/`contract_values` 中的总体状态），`sources[].status`、`artifacts.*.status`、`validation`、`edit`、`change_records` 保持各自事实。
+- V2-09 契约字段只引用本次运行真实产出并复制的文件；输出目录中预先存在的旧同名文件视为未产出（`contract_unresolved`）。
+- V2-10 `replace_value`/`replace_numbers` 的 `old`/`new` 写法在命中数值标签后同样联动柱几何、`data-bar-value` 与 `data-value`。
+- 新增 `"chart": "line"` 面板（连续趋势图，同组相邻点连线，不插值、不拟合）。
+- 版本号 `2.0.0`；`graphical_abstract_edited.svg` 的编辑路径仍不运行 V01–V18。

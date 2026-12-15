@@ -32,7 +32,7 @@ python ../../scripts/run_pipeline.py \
 | `output/result.json` | `status=completed`；契约顶层字段 `figure_svg`/`figure_png`/`print_pdf` 位于根层级（扁平契约），同时保留 `outputs` 副本与 `contract_values` | 无 `contract_unresolved` |
 | `output/evidence_map.json` | 26 个科学元素（7 条 claim 文本、5 根柱、2 条关系箭头、12 个实体图元）→ 各自绑定 | 无未绑定元素 |
 
-PNG/PDF 预览不放进 Skill 资源（二进制），运行上面的命令即可在本机重建；审评证据包中存有实际渲染的 `graphical_abstract.png`（2400×1500）与单页 PDF（见 `05-Review-Evidence/V1.1.1-Final/example-outputs/`，V1.1-RC 的快照在 `V1.1-RC/example-outputs/`）。
+PNG/PDF 预览不放进 Skill 资源（二进制），运行上面的命令即可在本机重建；审评证据包中存有实际渲染的 `graphical_abstract.png`（2400×1500）与单页 PDF（见 `05-Review-Evidence/V2.0/example-outputs/`，V1.1-RC 的快照在 `V1.1-RC/example-outputs/`）。
 
 契约中有三个"字段说明"型条目（`status` 写 "one of: completed, partial, failed"、`summary` 写 "one sentence summary…"、`uncertainty` 写 "list of unresolved…"）。`output/result.json` 里这三个字段填的是真实值，不是说明文字。
 

@@ -139,6 +139,8 @@ python scripts/finalize_result.py --work /app/work --out /app/output
 - 图表只画材料里有的量：柱高与数值成比例（容差 8%），轴刻度等距，单位写在轴上；不画误差棒除非材料给了误差。
 - 每张图留 footer：条件行（constraint claim）+ 来源行（excerpt 数 + evidence_map 指针）。
 
+- **柱状图与趋势图**：柱状图以零基线为基准，正值向上、负值向下，全零数据画零高度柱（不画满高柱），不同量纲的单位（如 kg 与 s）不得共用一条轴——校验阶段按单位量纲/指数判定，绘图阶段遇到仍抛出并记 `chart_warnings`；面板写 `"chart": "line"` 时画连续趋势图（点 + 同组相邻连线，不插值、不拟合、不加误差棒，不同组不连成一条线）。
+
 ## 9. `narrative_spec.json`（Agent 的语义产物）
 
 M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的环节，其余步骤确定可复现。
@@ -177,7 +179,7 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 - 契约值是**文件名**（`*.svg/*.png/*.pdf`）时，把产物复制成该文件名；带合法子目录（如 `figures/ga.svg`）时在输出目录内建子目录复制，`contract_mapping.action = copied artifact to the contract subpath`；子路径含 `..`、绝对路径或越界时拒绝并记 `contract_unresolved`。
 - 契约值是**字段说明**（"one of: completed, partial, failed"、"one sentence summary"）时，不复制说明文字，改用实际值，并记录 `action = filled from the produced result`。
 - 无法机械推导的字段写 `null`，并在 `contract_unresolved` 与 `uncertainty` 中列出；有未解决字段时 `status` 不得为 `completed`。
-- 最终状态只有一个：M9 之后若 M9b（证据映射校验）失败或墙钟预算耗尽，`result.json` 顶层 `status`、`outputs`/`contract_values` 中的每个 `status` 字段一起降为 `partial`，并在 `uncertainty` 写明原因（`evidence_check_failed` / `budget_exhausted`）。顶层与契约字段不得互相矛盾。
+- 最终状态只有一个：M9 之后若 M9b（证据映射校验）失败或墙钟预算耗尽，`result.json` 顶层 `status`、`report` 与 `outputs`/`contract_values` 中的总体状态字段一起降为 `partial`，并在 `uncertainty` 写明原因（`evidence_check_failed` / `budget_exhausted`）。顶层与契约字段不得互相矛盾。**作用域**：只改“本次任务总体状态”字段；`sources[].status`（`verified_in_source`）、`artifacts.*.status`（`valid`）、`validation.status`/`checks[]`、`edit.status`、`change_records` 等描述对象事实的状态保持原值，不随任务降级被改写。只接受本次运行真实生成并登记的产物：输出目录里预先存在的同名旧文件不会被当作本次产物，缺产物时写 `null` 并进 `contract_unresolved`。
 
 状态词表只用：`completed` / `partial` / `failed`。`partial` 必须同时给出失败项（`validation.failed_checks`、`missing_artifacts`、`contract_unresolved` 之一）。不使用平台内部枚举（success/stuck 等），也不用"完成"掩盖缺件。
 
@@ -194,7 +196,7 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 ```
 
 3. `apply_edits()` 只改目标节点，其余字节尽量不变；`diff()` 给出结构差异；`pixel_compare()` 报告改动区域外的像素差比例（默认阈值 0.004，超过即失败）。
-4. **定量编辑**：`replace_value` 命中柱值标签（`text-barval-*`）时，按该柱的 `data-baseline`、`data-px-per-unit` 重算 `y`/`height` 并同步 `data-bar-value`，`change_records.records[].geometry_sync` 记录新旧高度；柱找不到或缺少比例数据时返回 `geometry_sync.status != synced` 且 `ok=false`。非定量文本的替换不产生几何同步。
+4. **定量编辑**：`replace_value`/`replace_numbers` 的两种写法（`value` 直接赋值，或 `old`/`new` 文本替换）在命中柱值标签（`text-barval-*`）并得到完整数值时走同一条几何联动：按该柱的 `data-baseline`、`data-px-per-unit` 重算 `y`/`height`，同步 `data-bar-value` 与 `data-value`，`change_records.records[].geometry_sync` 记录新旧高度；柱找不到或缺少比例数据时返回 `geometry_sync.status != synced` 且 `ok=false`。非定量文本的替换不产生几何同步。
 5. 找不到或不唯一的 id → 不写文件，返回候选列表。宁可失败，不要改错元素。
 6. 编辑路径的校验与生成路径不同：只做 `change_records` 一致性、定量几何同步、逐像素改动范围与 SVG 重新审计，**不运行生成路径的 V01–V18 十八项校验**；`result.json.validation` 说明实际跑了哪些检查，不得把编辑说成"18/18 通过"。
 7. lxml 只在编辑分支必需；生成路径没有 lxml 也能完整产出（见 §12）。
@@ -241,11 +243,13 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 
 ## 15. 版本与维护
 
-- 版本：`sgab_core.VERSION`，与 `result.json` 的 `skill.version` 一致。当前 `1.1.1`（最终提交候选）。
+- 版本：`sgab_core.VERSION`，同时记录在 `result.json` 的 `skill.version` 与 `run_log.json` 的 `skill.version`。当前 `2.0.0`。
 - `1.0.0 → 1.1.0-rc` 变更：claim↔原文数值/单位/对象/极性/方向一致性校验；表格测量按声明行/列/表头单位核验；无证据关系不上图、降级需相关措辞；圆形半径取自元素本身；定量标签编辑同步重算柱几何；契约按嵌套结构/类型/合法子路径落位并产出 `outputs`；证据映射按语义绑定（柱→测量、箭头→关系、实体→实体编号）；PDF 用 pypdf/pdftoppm 真实校验；材料路径限制在输入根并清理旧输出；lxml 缺失时生成路径降级；全局墙钟预算被执行；V15–V18 四项校验。理由见 `references/usage.md` 的版本说明。
 - `1.1.0-rc → 1.1.1` 变更：契约字段按契约原路径落位（扁平契约写根层级、嵌套契约写嵌套路径，`outputs` 仅作副本）；同一 claim 多个来源的 `number_outside_cited_passage` 改为按全部绑定来源的摘录联合判断，不再按单个来源重复告警；M9b 证据映射校验纳入最终状态（失败即 `partial` 并写 `evidence_check_failed`）；降级时顶层与契约内所有 `status` 字段同步，`apply_update` 统一改写入磁盘；`hypothesis_drawn_as_fact` 只在 spec 显式把假设关系声明为 `drawn_as=established` 时触发（`hypothesis` 关系一律虚线绘制）。
 - 改版式或改判定规则必须同步升版本，并在 `references/` 记一条变更理由。
 - `resources/` 的档位配置是唯一调参入口；改阈值请改配置，不要改脚本常量。
+- 当前版本 `2.0.0`（`sgab_core.VERSION`）。
+- `1.1.1 → 2.0.0` 变更：柱状图统一数据坐标变换（含零基线、全零零高度、负值向下、混合量纲拒绝并记 `chart_warnings`）；单位校验改为量纲+指数比较（`L m-2 h-1` 与 `L m-2 s-1` 不等价，列名中无负号的 `flux_L_m2_h` 与 `L m-2 h-1` 视为同量纲）；文本/PDF 行定位越界或不存在返回 `locator_out_of_range`/`locator_invalid`，`pN:LM` 只认该行数值；JSON Pointer 严格解析（`pointer_not_found`，不回退父级或全文）；`sync_status_fields` 只同步总体状态字段（保留来源验证、产物有效、校验项与编辑状态）；契约适配只引用本次运行真实产出的文件（旧同名文件不算）；`replace_value`/`replace_numbers` 的 `old`/`new` 写法也联动柱几何与 `data-value`；新增 `draw_line_chart`（`"chart": "line"`）。文档与 tests 以实际实现为准。
 
 ## 16. 参考文件
 

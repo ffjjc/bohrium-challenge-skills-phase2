@@ -305,34 +305,49 @@ def hoist_contract(result, contract_raw, outputs):
     return conflicts
 
 
-def _walk_set_status(node, status):
+# Status keys that describe sub-object facts, not the overall task status.
+_NON_TASK_STATUS_CONTAINERS = {
+    "sources", "artifacts", "validation", "compression", "evidence_map", "key_results",
+    "uncertainty", "limits", "contract_mapping", "contract_conflicts", "edit", "items",
+    "checks", "claims", "relations", "measurements", "entities", "records", "rows",
+    "elements", "excerpts", "texts", "objects", "file_checks",
+}
+
+
+def _walk_set_status(node, status, path=()):
+    """Set overall-status fields only; per-object facts keep their own state."""
     if isinstance(node, dict):
         for k, v in node.items():
+            kl = str(k).lower()
             if isinstance(v, (dict, list)):
-                _walk_set_status(v, status)
-            elif k.lower() in ("status", "result_status") and isinstance(v, str):
+                if kl in _NON_TASK_STATUS_CONTAINERS:
+                    continue
+                _walk_set_status(v, status, path + (kl,))
+            elif kl in ("status", "result_status") and isinstance(v, str):
+                if any(seg in _NON_TASK_STATUS_CONTAINERS for seg in path):
+                    continue
                 node[k] = status
     elif isinstance(node, list):
         for v in node:
-            _walk_set_status(v, status)
+            _walk_set_status(v, status, path)
 
 
 def sync_status_fields(result, status):
-    """Keep the top-level status and every status field the result carries equal.
+    """Keep the overall task status equal everywhere it is reported.
 
-    The contract may ask for ``status`` at the root, inside a nested object, or
-    in a flat ``contract_values`` path. A downgrade after finalize (evidence
-    check, budget) has to reach all of them, otherwise the result contradicts
-    itself.
+    Only fields that mean "status of this submission" are rewritten (the root
+    ``status``, a nested report/submission status, contract status leaves).
+    Source verification, artifact validity, item checks and tool states are
+    facts about their own object and are left untouched.
     """
     result["status"] = status
-    # walk the whole result: a nested contract puts its status at the root
-    # (report.status), a flat contract under outputs and contract_values
     _walk_set_status(result, status)
     cv = result.get("contract_values")
     if isinstance(cv, dict):
         for k in list(cv.keys()):
-            if k.split(".")[-1].lower() in ("status", "result_status"):
+            parts = str(k).split(".")
+            if parts[-1].lower() in ("status", "result_status") and not any(
+                    seg.lower() in _NON_TASK_STATUS_CONTAINERS for seg in parts[:-1]):
                 cv[k] = status
     return result
 
@@ -397,21 +412,29 @@ def adapt_contract(contract_raw, produced, out_dir, ctx=None):
                                           "action": "refused subpath: %s" % why})
                         unresolved.append({"field": path, "reason": why, "definition": node})
                         return
-                    if src and os.path.exists(src) and os.path.abspath(src) != os.path.abspath(target_abs):
+                    if not (src and os.path.exists(src)):
+                        # a file already sitting in the output directory is not this
+                        # run's artifact: only what this run produced may be referenced
+                        values[path] = None
+                        decisions.append({"field": path, "role": role, "definition": node,
+                                          "value": None, "action": "artifact not produced by this run"})
+                        unresolved.append({"field": path, "reason": "artifact not produced"})
+                        return
+                    if os.path.abspath(src) != os.path.abspath(target_abs):
                         os.makedirs(os.path.dirname(target_abs), exist_ok=True)
                         shutil.copyfile(src, target_abs)   # always overwrite: no stale copy survives
-                    values[path] = relposix if os.path.exists(target_abs) else None
+                    values[path] = relposix
                     decisions.append({"field": path, "role": role, "definition": node,
-                                      "value": relposix if os.path.exists(target_abs) else None,
+                                      "value": relposix,
                                       "action": "copied artifact to the contract subpath"})
-                    if values[path] is None:
-                        unresolved.append({"field": path, "reason": "artifact not produced"})
                 else:
-                    values[path] = os.path.basename(src) if src else None
+                    ok_src = bool(src) and os.path.exists(src)
+                    values[path] = os.path.basename(src) if ok_src else None
                     decisions.append({"field": path, "role": role, "definition": node,
                                       "value": values[path],
-                                      "action": "mapped to produced artifact"})
-                    if src is None:
+                                      "action": "mapped to produced artifact" if ok_src
+                                      else "artifact not produced by this run"})
+                    if not ok_src:
                         unresolved.append({"field": path, "reason": "artifact not produced"})
             elif role and role in ctx:
                 val = ctx[role]
@@ -529,6 +552,8 @@ def build_edit_result(run_inputs, artifacts, out_dir, change_records):
     result["contract_conflicts"] = hoist_contract(result, contract_raw, outputs)
     sync_status_fields(result, status)
     core.save_json(os.path.join(out_dir, "result.json"), result)
+    result["skill"] = {"name": "sci-graph-abstract", "version": core.VERSION}
+
     return result
 
 
@@ -655,6 +680,8 @@ def build_result(run_inputs, graph, ecc, validation, artifacts, change_records_p
     # outputs/contract_values remain as supplemental records
     result["contract_conflicts"] = hoist_contract(result, contract_raw, outputs)
     sync_status_fields(result, status)
+    result["skill"] = {"name": "sci-graph-abstract", "version": core.VERSION}
+
     return result
 
 

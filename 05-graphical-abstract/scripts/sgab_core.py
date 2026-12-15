@@ -21,7 +21,7 @@ import os
 import re
 import unicodedata
 
-VERSION = "1.1.1"
+VERSION = "2.0.0"
 SKILL_NAME = "sci-graph-abstract"
 
 # ---------------------------------------------------------------- files / io
@@ -833,3 +833,60 @@ def background_behind(scene_dict, point, ignore_id=None):
         if best_z is None or z >= best_z:
             best_z, bg = z, fill
     return bg
+
+
+# ------------------------------------------------------------------ units
+# Canonical unit symbols used to compare dimensions instead of single tokens.
+# h and s are deliberately different symbols: L m-2 h-1 and L m-2 s-1 are not
+# the same unit even though they share most tokens.
+_UNIT_SYMBOLS = {
+    "l": "L", "ml": "mL", "\u00b5l": "uL", "ul": "uL", "nl": "nL",
+    "m": "m", "cm": "cm", "mm": "mm", "nm": "nm", "\u00b5m": "um", "um": "um", "km": "km",
+    "g": "g", "mg": "mg", "kg": "kg", "\u00b5g": "ug", "ug": "ug", "ng": "ng",
+    "s": "s", "ms": "ms", "min": "min", "h": "h", "hr": "h", "d": "d", "day": "d", "days": "d",
+    "week": "wk", "weeks": "wk", "wk": "wk",
+    "k": "K", "\u00b0c": "degC", "\u2103": "degC",
+    "a": "A", "ma": "mA", "v": "V", "mv": "mV", "kv": "kV",
+    "w": "W", "mw": "mW", "kw": "kW", "j": "J", "kj": "kJ", "ev": "eV", "mev": "MeV",
+    "pa": "Pa", "kpa": "kPa", "mpa": "MPa", "gpa": "GPa",
+    "mol": "mol", "mmol": "mmol", "\u00b5mol": "umol", "umol": "umol",
+    "hz": "Hz", "khz": "kHz", "mhz": "MHz",
+    "%": "%", "pct": "%", "percent": "%",
+    "rpm": "rpm", "da": "Da", "kda": "kDa", "cells": "cells", "fold": "fold", "times": "times",
+    "x": "x", "n": "count",
+}
+_UNIT_TOKEN = re.compile(r"([A-Za-z\u00b5\u03bc\u00b0\u2103%]+)(?:\^?(-?\d+))?")
+
+
+def unit_factors(text):
+    """Parse a unit string or a column header into {canonical_symbol: exponent}.
+
+    ``"L m-2 h-1"`` and ``flux_L_m-2_h-1`` both give ``{L:1, m:-2, h:-1}``.
+    Unknown words (column names such as ``flux``, ``mb``) are ignored; they
+    carry no dimension. A unit token with an unknown symbol is kept verbatim so
+    it cannot silently match something else.
+    """
+    out = {}
+    if not text:
+        return out
+    for tok in re.split(r"[\s_/,;()]+", str(text)):
+        if not tok:
+            continue
+        m = re.fullmatch(r"([A-Za-z\u00b5\u03bc\u00b0\u2103%]+?)(?:\^?(-?\d+))?", tok)
+        if not m:
+            continue
+        sym, exp = m.group(1), m.group(2)
+        low = sym.lower().replace("\u03bc", "\u00b5")
+        canon = _UNIT_SYMBOLS.get(low)
+        if canon is None:
+            continue
+        e = int(exp) if exp else 1
+        if e == 0:
+            continue
+        out[canon] = out.get(canon, 0) + e
+    return {k: v for k, v in out.items() if v != 0}
+
+
+def same_dimension(a, b):
+    """True when two units describe the same dimension (same symbols/exponents)."""
+    return unit_factors(a) == unit_factors(b)

@@ -20,6 +20,7 @@ import argparse
 import copy
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -183,8 +184,19 @@ def apply_edits(tree, edits, records):
                 if node.text and old is not None and str(old) in node.text:
                     node.text = node.text.replace(str(old), new)
                     touched += 1
-            records.append({"edit": ed, "status": "applied" if touched else "no_match",
-                            "occurrences": touched, "before": old, "after": new})
+            rec = {"edit": ed, "status": "applied" if touched else "no_match",
+                   "occurrences": touched, "before": old, "after": new}
+            # a numeric replacement on a bar value label is a quantitative edit too:
+            # the label, data-value and the bar geometry move together
+            new_text = "".join(el.itertext()).strip()
+            if touched and re.fullmatch(r"[-+]?\d+(?:\.\d+)?", new_text or ""):
+                if el.get("data-value") is not None:
+                    el.set("data-value", new_text)
+                rec["data_value"] = el.get("data-value")
+                sync = _sync_bar_geometry(el, new_text, by_id)
+                if sync is not None:
+                    rec["geometry_sync"] = sync
+            records.append(rec)
         elif op == "set_style":
             style = el.get("style") or ""
             pairs = dict(p.split(":", 1) for p in style.split(";") if ":" in p)
