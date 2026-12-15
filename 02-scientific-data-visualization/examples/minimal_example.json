@@ -1,0 +1,27 @@
+{
+  "schema": "scichart/chart-spec/1.1",
+  "case_id": "example-minimal",
+  "data": {
+    "source": "minimal_example.csv",
+    "category_column": "group",
+    "series": [
+      {
+        "series_id": "S1",
+        "column": "value (mg)",
+        "label": "Control",
+        "errors": {"kind": "sd", "column": "sd (mg)"}
+      }
+    ]
+  },
+  "figure": {"width_mm": 85, "height_mm": 60, "dpi": 300, "preset": "scientific-default"},
+  "panels": [
+    {
+      "panel_id": "p1",
+      "mark": "bar",
+      "series": ["S1"],
+      "ylabel": "Mass (mg)",
+      "title": "Minimal example"
+    }
+  ],
+  "export": {"formats": ["svg", "png", "pdf"], "dpi": 300, "basename": "figure"}
+}

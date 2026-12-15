@@ -1,0 +1,5 @@
+group,value (mg),sd (mg)
+Control,2.0,0.20
+Low dose,4.0,0.30
+Mid dose,3.0,0.15
+High dose,3.5,0.25
