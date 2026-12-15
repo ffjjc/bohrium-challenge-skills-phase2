@@ -35,6 +35,15 @@
 | `M010` | P1 | 模型未声明 `semantic_review.status`；未知 modality | 记为待复核 |
 | `M011` | P1 | 关系标为 `unsupported`：不画，转写为 `unsupported_claim` 未决项 | 记录，不渲染 |
 | `M012` | P1 | 转运关系的源实体已画在目的区室，又画到同一区室：起点区室可能未声明 | 需按原文改 `compartment` |
+| `M013` | P0 | 关系引文以主动/被动语态表明端点顺序与模型方向相反 | 拒绝方向反转，按原文改正 |
+| `M014` | P1 | 关系引文未提到一个或两个端点，可能为无关引文 | 必须由原生 Agent 重读材料复核，不得自动视为支持 |
+| `M015` | P0 | 模型 `case_id` 与 `case.json` 权威值不一致 | 以 `case.json` 为准；模型不得覆盖 |
+| `M016` | P0 | 数据映射来源缺失、文件不存在或数值在来源定位中找不到 | 不将未验证数值画成确认事实 |
+| `M018` | P1 | 数据映射标为 missing 却带数值 | 缺失值不得当 0 或数值 |
+| `M019` | P2 | 缺少 `semantic_review.relation_reviews` 逐条原生复核记录 | 补全原生 Agent 复核记录 |
+| `M020` | P1 | 引文含明确条件（under/when/after/in the absence of/in this strain 等）但关系未携带 | 按原文补条件或明确降级 |
+| `S216` | P0 | 数据映射来源未通过真实数据文件校验 | 修复来源或移除数值声明 |
+| `S217` | P1 | 缺失值同时携带数值 | 缺失值只作缺失标识 |
 
 `model-check` 输出 `stats.quotes_found` / `quotes_missing` / `locators_checked`，`run_status.gates["2_evidence_location"]` 复用同一统计。引文核对只证明"这句话在材料里"，不证明"这条关系是材料想说的"；后者由 `semantic_review` 与 `gates["3_agent_semantic_review"]` 明确标出来源（`agent_reviewed` 或 `structure_only`）。
 

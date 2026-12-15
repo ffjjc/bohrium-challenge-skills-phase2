@@ -3,9 +3,18 @@ name: biopath-skill
 description: 把生物机制/通路材料（Markdown、JSON 结构化描述、PDF 论文片段、已有 SVG 图稿）转成可编辑、可溯源、可校验的机制图 Skill。运行时 Agent 先读材料并写出带原文引文与定位的语义模型（实体—关系—证据—区室—条件—数据映射—不确定性），脚本逐条核对引文是否真的出现在所声明的文件与位置，再交给确定性分层布局与语义图元渲染，输出 SVG/PDF/PNG，并按运行时可读的 output_contract 生成 result.json；同时支持对已有 SVG 做对象级保真编辑并回渲染预览。适用于通路图/机制图绘制、图稿科学性自查、把实验数据编码到图元、以及修复已有矢量图稿的标签与关系类型。
 ---
 
-# BioPath-Skill（V1.2-RC2）
+# BioPath-Skill（V1.3.0）
 
 面向生物机制图与通路图的端到端 Skill。核心约束：**图上的每个实体与关系都必须绑定到材料中可定位、可复核的原文证据**；语义判断由运行时 Agent 完成，脚本负责核对证据、计算布局、渲染与验收，检查不过关就不出图或降级出图并显式报告。
+
+## V1.3.0 科研正确性与交付强化（P0 修复）
+
+- **关系证据支持性与方向**：除引文逐字命中与定位外，脚本检查引文是否提到关系两个端点、是否以主动/被动语态支持当前方向（`M013` 方向反转 P0、`M014` 引文未提端点需原生 Agent 复核、`M020` 引文条件未被关系携带）。原生 Agent 必须重读真实材料并在 `semantic_review.relation_reviews` 逐条记录支持命题、定位、方向、条件、明确性与复核结果。
+- **case_id 权威绑定**：`case.json` 的 `case_id` 不可被模型覆盖（`M015` P0）；最终 `result.json`、`run_status` 与合同复核都引用原始 case_id。
+- **任务要求台账**：`requirement_report.json` 记录 `requirement_id / text / source / locator / required / checked_by / status / verification / detail`；未知要求为 `UNVERIFIED` 并需要原生 Agent 检查产物，绝不默认 PASS。
+- **路径与合同**：`type=path`、`format=path|file|filepath` 与官方字段内的 SVG/PNG/PDF 引用统一做输出目录内规范化检查（`C007` 逃逸、`C003` 不存在、`C008` 非普通文件、`C009` 空文件）。
+- **匿名对象保真编辑**：XML 全树比较，包含无 id 对象的几何/文本/样式/transform 变化（`anonymous_changes`），未授权变化进入 `non_target_changes` 并使状态降为 `partial`；编辑异常统一写出 `result.json`，多步编辑保留已成功步骤并报告 `partial` 或 `failed`。
+- **真实数据溯源**：数据映射必须指向真实存在的 CSV/TSV/JSON 等数据文件与行列/记录定位（`M016` P0、`S216` P0 未验证来源、`S217` 缺失值不得带数值）；缺失值不得当作 0。
 
 ## 运行时必须先读全文的输入
 
@@ -144,7 +153,7 @@ python scripts/biopath.py inspect --svg out/figure.svg
 }
 ```
 
-核对规则（`model-check` 与 `run --bioir` 共用）：引文必须能在所声明的材料文件中逐字找到（忽略空白差异）；`p.N sentence M` / `sentence M` 定位必须落在对应页与句子上；端点必须是已声明实体；关系类型与实体类型必须在白名单内；否定关系不得同时带正/负极性；未声明 `semantic_review.status` 会被记为待复核。失败码：`M001`–`M010`，严重度见 `references/evidence-rules.md`。
+核对规则（`model-check` 与 `run --bioir` 共用）：引文必须能在所声明的材料文件中逐字找到（忽略空白差异）；`p.N sentence M` / `sentence M` 定位必须落在对应页与句子上；端点必须是已声明实体；关系类型与实体类型必须在白名单内；否定关系不得同时带正/负极性；模型 `case_id` 必须与 `case.json` 一致；关系引文必须提到两个端点且不得与主动/被动方向相反；模型必须声明 `semantic_review.status`，并在 `semantic_review.relation_reviews` 记录逐条原生复核。数据映射必须引用真实数据文件（`M016`）。失败码：`M001`–`M020`，严重度见 `references/evidence-rules.md`。
 
 ## 输出
 

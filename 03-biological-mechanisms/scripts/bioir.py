@@ -117,6 +117,8 @@ class DataMapping:
     channel: str = "fill"
     encoding_value: str = ""
     missing: bool = False
+    source_verified: bool = False
+    source_note: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

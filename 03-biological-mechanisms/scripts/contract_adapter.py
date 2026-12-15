@@ -94,6 +94,8 @@ TYPE_CHECKS = {
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),
     "path": lambda v: isinstance(v, str),
+    "file": lambda v: isinstance(v, str),
+    "filepath": lambda v: isinstance(v, str),
 }
 
 
@@ -140,7 +142,39 @@ def validate_result_ext(result: Any, contract: Dict[str, Any],
     checked = {"fields": 0, "paths": 0}
 
     def err(path: str, code: str, msg: str) -> None:
+        for item in issues:
+            if item["path"] == path and item["code"] == code:
+                return
         issues.append({"path": path, "code": code, "message": msg})
+
+    def check_path_value(value: str, spec: Dict[str, Any], path: str,
+                         field_type: str) -> None:
+        """Unified containment + existence + type check for path/file references."""
+        checked["paths"] += 1
+        if not output_dir:
+            return
+        root = os.path.realpath(output_dir)
+        candidate = value if os.path.isabs(value) else os.path.join(output_dir, value)
+        real = os.path.realpath(candidate)
+        try:
+            inside = os.path.commonpath([os.path.abspath(real), os.path.abspath(root)]) == os.path.abspath(root)
+        except ValueError:
+            inside = False
+        if not inside:
+            err(path, "C007", f"declared path escapes the output directory: {value}")
+            return
+        if os.path.islink(candidate) or not os.path.exists(candidate):
+            err(path, "C003", f"declared path does not exist: {value}")
+            return
+        if os.path.isdir(candidate):
+            if spec.get("format") in ("file", "filepath") or field_type == "file":
+                err(path, "C008", f"declared file reference is a directory: {value}")
+            return
+        if not os.path.isfile(candidate):
+            err(path, "C008", f"declared path is not a regular file: {value}")
+            return
+        if os.path.getsize(candidate) == 0:
+            err(path, "C009", f"declared output file is empty: {value}")
 
     def walk(value: Any, spec: Dict[str, Any], path: str) -> None:
         checked["fields"] += 1
@@ -179,20 +213,10 @@ def validate_result_ext(result: Any, contract: Dict[str, Any],
         if ftype == "array" and isinstance(value, list) and spec.get("items"):
             for i, item in enumerate(value):
                 walk(item, spec["items"], f"{path}[{i}]")
-        if ftype == "path" and isinstance(value, str) and output_dir:
-            checked["paths"] += 1
-            candidate = value if os.path.isabs(value) else os.path.join(output_dir, value)
-            root = os.path.realpath(output_dir)
-            real = os.path.realpath(candidate)
-            if not (real == root or real.startswith(root + os.sep)):
-                err(path, "C007", f"declared path escapes the output directory: {value}")
-            elif not os.path.exists(candidate):
-                err(path, "C003", f"declared path does not exist: {value}")
-        if spec.get("format") in ("path", "file", "filepath") and isinstance(value, str):
-            checked["paths"] += 1
-            candidate = value if os.path.isabs(value) else os.path.join(output_dir, value)
-            if output_dir and not os.path.exists(candidate):
-                err(path, "C003", f"declared path does not exist: {value}")
+        if ftype in ("path", "file", "filepath") and isinstance(value, str):
+            check_path_value(value, spec, path, ftype)
+        elif spec.get("format") in ("path", "file", "filepath") and isinstance(value, str):
+            check_path_value(value, spec, path, spec.get("format"))
         if spec.get("enum") and value not in spec["enum"]:
             err(path, "C004", f"value {value!r} not in enum {spec['enum']}")
         if spec.get("pattern") and isinstance(value, str):
@@ -216,6 +240,26 @@ def validate_result_ext(result: Any, contract: Dict[str, Any],
         for name in result:
             if name not in known:
                 err(name, "C004", "field not allowed by additionalProperties:false")
+    # Official seven-field result may declare artifacts as loose objects/strings; always
+    # verify the actual referenced SVG/PNG/PDF files on disk.
+    def _artifact_paths(value: Any, path: str) -> List[Tuple[str, str]]:
+        out: List[Tuple[str, str]] = []
+        if isinstance(value, str):
+            out.append((path, value))
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                if isinstance(v, str) and k in ("path", "file", "svg", "png", "pdf"):
+                    out.append((f"{path}.{k}" if path else k, v))
+                elif isinstance(v, dict):
+                    out.extend(_artifact_paths(v, f"{path}.{k}" if path else k))
+        return out
+
+    for field in ("editable_source", "export_artifact"):
+        if field in result and result.get(field) is not None:
+            for pth, val in _artifact_paths(result.get(field), field):
+                if not val or val in ("None", "null"):
+                    continue
+                check_path_value(val, {"format": "file"}, pth, "file")
     if case_id:
         got = result.get("case_id")
         if got is not None and got != case_id:

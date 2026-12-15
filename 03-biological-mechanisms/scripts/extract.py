@@ -157,7 +157,9 @@ def apply_structured_spec(ir: BioIR, spec: Dict[str, Any], source_file: str,
             timepoint=item.get("timepoint", ""), signif=item.get("signif", ""),
             source=item.get("source") or locator, transform=item.get("transform", "none"),
             channel=item.get("channel", "fill"), encoding_value=str(item.get("encoding", "")),
-            missing=bool(item.get("missing", item.get("value") is None))))
+            missing=bool(item.get("missing", item.get("value") is None)),
+            source_verified=True,
+            source_note="value read from the declared structured material itself"))
     for note in spec.get("notes", []) or []:
         ir.extraction_notes.append(str(note))
     for req in spec.get("requirements", []) or []:

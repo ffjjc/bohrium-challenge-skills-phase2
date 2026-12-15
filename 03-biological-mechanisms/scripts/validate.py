@@ -116,6 +116,21 @@ def science_checks(ir: BioIR) -> List[Dict[str, str]]:
         if dm.signif and not dm.source:
             issues.append(_issue("S206", "P0",
                                  f"data mapping {dm.id} states significance without a source", dm.id))
+        if not dm.source:
+            issues.append(_issue("S206", "P0",
+                                 f"data mapping {dm.id} has no real data source; its value cannot "
+                                 f"be treated as verified", dm.id))
+        elif not getattr(dm, "source_verified", False):
+            note = getattr(dm, "source_note", "") or "source not verified against a real data file"
+            issues.append(_issue("S216", "P0",
+                                 f"data mapping {dm.id} source is unverified: {note}", dm.id))
+        if dm.missing and dm.value not in (None, ""):
+            issues.append(_issue("S217", "P1",
+                                 f"data mapping {dm.id} is marked missing but still carries a value; "
+                                 f"missing values must not be treated as zero or a number", dm.id))
+        if dm.value is None and not dm.missing:
+            issues.append(_issue("S206", "P0",
+                                 f"data mapping {dm.id} has no value and is not marked missing", dm.id))
     return issues
 
 
@@ -217,6 +232,8 @@ def check_requirements(ir: BioIR, out_dir: str, artifacts: Dict[str, Any],
     for req in ir.task_requirements:
         kind = req.get("kind", "")
         satisfied = True
+        status = "PASS"
+        verification = "machine"
         detail = ""
         if kind == "output_formats":
             missing = [f for f in req.get("value", []) if not artifacts.get(f)]
@@ -235,13 +252,30 @@ def check_requirements(ir: BioIR, out_dir: str, artifacts: Dict[str, Any],
         elif kind == "edit":
             satisfied = bool(ir.edit_operations)
             detail = "edit operation resolved" if satisfied else "no edit operation"
+        elif kind == "empty_allowed":
+            satisfied = True
+            detail = "empty graph explicitly allowed by the task"
         else:
-            detail = "requirement kind not machine-checkable"
-        rows.append({"id": req.get("id", ""), "kind": kind, "text": req.get("text", ""),
+            # Unknown requirement kinds must never default to PASS.
+            satisfied = False
+            status = "UNVERIFIED"
+            verification = "native_agent_required"
+            detail = ("requirement kind not machine-checkable by the script; requires native "
+                      "Agent inspection of the actual products against the source requirement")
+        if status == "PASS" and not satisfied:
+            status = "FAIL"
+        rows.append({"requirement_id": req.get("id", ""), "id": req.get("id", ""),
+                     "kind": kind, "text": req.get("text", ""),
+                     "source": req.get("source", req.get("file", "")),
+                     "locator": req.get("locator", ""),
                      "required": bool(req.get("required", True)),
-                     "satisfied": satisfied, "detail": detail})
+                     "satisfied": satisfied, "status": status,
+                     "verification": verification, "checked_by": "validate.check_requirements",
+                     "detail": detail,
+                     "reason": "" if satisfied else detail})
     return {"requirements": rows, "legend": legend,
-            "unsatisfied": [r for r in rows if not r["satisfied"]]}
+            "unsatisfied": [r for r in rows if not r["satisfied"]],
+            "unverified": [r for r in rows if r["status"] == "UNVERIFIED"]}
 
 
 def gate_report(ir: BioIR, sci: List[Dict[str, str]], visual: List[Dict[str, str]],

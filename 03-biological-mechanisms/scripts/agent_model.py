@@ -62,6 +62,131 @@ def _parse_locator(locator: str) -> Tuple[Optional[str], Optional[int]]:
     return page, int(m2.group(1)) if m2 else None
 
 
+# Active-voice direction cues by relation type. Passive forms are handled separately
+# ("B is activated by A") so a reversed active statement can be detected.
+_DIRECTION_CUES = {
+    "activation": r"\b(?:activates?|induces?|promotes?|stimulates?|upregulates?|drives?|increases?|诱导|激活|促进)\b",
+    "inhibition": r"\b(?:inhibits?|represses?|suppresses?|blocks?|reduces?|抑制|阻遏)\b",
+    "expression_regulation": r"\b(?:activates?|induces?|represses?|upregulates?|downregulates?|调控|激活|抑制)\b",
+    "phosphorylation": r"\bphosphorylates?\b|磷酸化",
+    "dephosphorylation": r"\bdephosphorylates?\b|去磷酸化",
+    "ubiquitination": r"\bubiquitinates?\b|泛素化",
+    "recruitment": r"\brecruits?|招募\b",
+    "transport": r"\b(?:translocates?|transports?|moves?|enters?|exports?|imports?|shuttles?|易位|转运)\b",
+    "stabilization": r"\b(?:stabilizes?|stabilises?)\b|稳定",
+    "requirement": r"\b(?:is\s+required\s+for|are\s+required\s+for|is\s+not\s+required\s+for|not\s+required\s+for|requires?|需要)\b",
+    "binding": r"\bbinds?|结合\b",
+    "association": r"\b(?:associates?|correlates?|co-?localizes?)\b",
+}
+_PASSIVE_CUE = re.compile(
+    r"\b(?:activated|induced|inhibited|repressed|phosphorylated|dephosphorylated|"
+    r"recruited|transported|stabilized|stabilised|regulated|ubiquitinated)\s+by\b", re.I)
+
+
+def _entity_name(ent: Dict[str, Any]) -> str:
+    return (ent.get("name") or ent.get("id") or "").strip().lower()
+
+
+def _name_position(text: str, ent: Dict[str, Any]) -> int:
+    """Earliest position of an entity name or alias in text, -1 if absent."""
+    names = [ent.get("name"), ent.get("id")] + list(ent.get("aliases", []) or [])
+    positions = []
+    for name in names:
+        n = (name or "").strip().lower()
+        if not n:
+            continue
+        pos = text.find(n)
+        if pos >= 0:
+            positions.append(pos)
+    return min(positions) if positions else -1
+
+
+def _interaction_support(ent_src: Dict[str, Any], ent_tgt: Dict[str, Any],
+                         it: Dict[str, Any], quote: str) -> Tuple[Optional[str], Optional[str]]:
+    """Return (code, message) if a quote does not support the stated relation direction.
+
+    Deterministic checks only: both endpoints must be named in the quote; an active
+    voice cue must not place the endpoints in the order opposite to the model.
+    What this cannot decide is marked for native-agent review (M014)."""
+    q = (quote or "").lower()
+    if not q.strip():
+        return "M014", "relation evidence quote is empty"
+    ps, pt = _name_position(q, ent_src), _name_position(q, ent_tgt)
+    if ps < 0 or pt < 0:
+        missing = []
+        if ps < 0:
+            missing.append(ent_src.get("name") or ent_src.get("id"))
+        if pt < 0:
+            missing.append(ent_tgt.get("name") or ent_tgt.get("id"))
+        return ("M014", "relation evidence quote does not mention endpoint(s) "
+                        f"{missing}; quote may be unrelated to this relation, requires native "
+                        "Agent semantic review")
+    rtype = it.get("type", "")
+    passive = _PASSIVE_CUE.search(q)
+    if passive:
+        # passive: target is the grammatical subject before the cue, source follows 'by'
+        if ps < pt:
+            return ("M013", "evidence is passive voice but places the source before the target "
+                            f"({ent_src.get('name')} -> {ent_tgt.get('name')}); stated direction is reversed")
+        return None, None
+    cue = _DIRECTION_CUES.get(rtype)
+    if cue:
+        m = re.search(cue, q)
+        if m and pt < m.start() < ps:
+            return ("M013", "active-voice evidence places the target before the cue and the source "
+                            f"after it; relation {ent_src.get('name')} -> {ent_tgt.get('name')} is "
+                            f"reversed relative to the quoted sentence")
+    return None, None
+
+
+def _parse_data_source(source: str) -> Tuple[str, str]:
+    s = (source or "").strip()
+    if not s:
+        return "", ""
+    if "#" in s:
+        f, loc = s.split("#", 1)
+        return f.strip(), loc.strip()
+    m = re.match(r"^(.+?\.(?:csv|tsv|txt|json|jsonl|xlsx|xls|md))(?::(.+))?$", s, re.I)
+    if m:
+        return m.group(1).strip(), (m.group(2) or "").strip()
+    if ":" in s:
+        f, loc = s.split(":", 1)
+        return f.strip(), loc.strip()
+    return s, ""
+
+
+def _verify_data_source(source: str, value: Any, base_dir: str) -> Tuple[bool, str]:
+    """Check a declared data mapping source against a real data file on disk."""
+    f, loc = _parse_data_source(source)
+    if not f:
+        return False, "data mapping has no source file"
+    cand = f if os.path.isabs(f) else os.path.join(base_dir, f)
+    if not os.path.exists(cand) or not os.path.isfile(cand):
+        return False, f"data source file not found: {f}"
+    if os.path.getsize(cand) == 0:
+        return False, f"data source file is empty: {f}"
+    try:
+        text = open(cand, "r", encoding="utf-8-sig", errors="replace").read()
+    except Exception as exc:
+        return False, f"data source file unreadable: {f}: {exc}"
+    if loc:
+        m = re.search(r"(?:row|line|r|l)?\s*(\d+)", loc, re.I)
+        if m:
+            lines = [ln for ln in text.splitlines() if ln.strip()]
+            n = int(m.group(1))
+            if n < 1 or n > len(lines):
+                return False, f"data source locator {loc} is outside {f} ({len(lines)} lines)"
+            if value is not None and not isinstance(value, bool):
+                probe = str(value)
+                if probe not in lines[n - 1] and probe.rstrip("0").rstrip(".") not in lines[n - 1]:
+                    return False, f"value {value!r} not found at {loc} in {f}"
+    elif value is not None and not isinstance(value, bool):
+        probe = str(value)
+        if probe not in text and probe.rstrip("0").rstrip(".") not in text:
+            return False, f"value {value!r} not found in {f}"
+    return True, "source verified"
+
+
 def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[str, Any]:
     """Check model structure and evidence against the real material files."""
     issues: List[Dict[str, str]] = []
@@ -75,6 +200,13 @@ def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[s
     if not isinstance(model, dict):
         add("M001", "P0", "agent model is not a JSON object")
         return {"issues": issues, "stats": stats}
+
+    expected_case_id = str(case.get("case_id") or "")
+    model_case_id = str(model.get("case_id") or "")
+    if expected_case_id and model_case_id and model_case_id != expected_case_id:
+        add("M015", "P0", f"model case_id {model_case_id!r} does not match the authoritative "
+                           f"case.json case_id {expected_case_id!r}; the model cannot override it",
+            "case_id")
 
     declared = {m.get("path", "") for m in case.get("materials", []) or []}
     cache: Dict[str, str] = {}
@@ -183,18 +315,72 @@ def verify(model: Dict[str, Any], case: Dict[str, Any], base_dir: str) -> Dict[s
         evs = it.get("evidence") or []
         if not evs:
             add("M002", "P0", f"interaction {iid} has no evidence", iid)
+        support_code = None
+        support_msg = ""
         for ev in evs:
             check_evidence(ev, f"interaction {iid}")
+            if it.get("src") in ent_by_id and it.get("tgt") in ent_by_id and ev.get("quote"):
+                code, msg = _interaction_support(ent_by_id[it["src"]], ent_by_id[it["tgt"]],
+                                                  it, ev.get("quote", ""))
+                if code == "M013":
+                    support_code, support_msg = code, msg
+                    break
+                if code == "M014" and support_code is None:
+                    support_code, support_msg = code, msg
+        if support_code:
+            add(support_code, "P0" if support_code == "M013" else "P1", support_msg, iid)
+        # explicit conditions in the quoted sentence must be carried by the relation
+        declared_conds = [str(c).lower() for c in (it.get("conditions") or [])]
+        for ev in evs:
+            quote = ev.get("quote", "") or ""
+            for m in re.finditer(
+                    r"\b(?:under|when|after|before|in the absence of|in this strain|"
+                    r"in this background|during|in the nucleus|in the cytoplasm|in the cytosol)\s+"
+                    r"[^,.;]+", quote, re.I):
+                phrase = _norm(m.group(0))
+                if not phrase:
+                    continue
+                if not any(phrase in c or c in phrase for c in declared_conds):
+                    add("M020", "P1", f"interaction {iid}: quoted condition {m.group(0).strip()!r} "
+                                      f"is not carried by relation conditions", iid)
+                    break
+
+    data_rows = model.get("data") or []
+    if not isinstance(data_rows, list):
+        add("M001", "P0", "data must be a list")
+        data_rows = []
+    for d in data_rows:
+        if not isinstance(d, dict):
+            continue
+        did = d.get("id") or "data"
+        src = d.get("source", "")
+        if not src:
+            add("M016", "P0", f"data mapping {did} has no data source", did)
+            continue
+        ok, note = _verify_data_source(src, d.get("value"), base_dir)
+        if not ok:
+            add("M016", "P0", f"data mapping {did}: {note} (source={src!r}); the value is not "
+                              f"verified and must not be drawn as a confirmed numerical fact", did)
+        if d.get("missing") and d.get("value") not in (None, ""):
+            add("M018", "P1", f"data mapping {did} is marked missing but also carries a value; "
+                              f"missing values must not be treated as numbers", did)
 
     review = model.get("semantic_review") or {}
     if not review.get("status"):
         add("M010", "P1", "agent model does not state the semantic review status", "")
+    if ints and review.get("status") == "done" and not review.get("relation_reviews"):
+        add("M019", "P2", "semantic_review.relation_reviews is absent: the native Agent's "
+                          "per-relation support/direction review is not recorded in the model",
+            "")
     return {"issues": issues, "stats": stats, "review": review}
 
 
 def to_ir(model: Dict[str, Any], case: Dict[str, Any]) -> BioIR:
     """Convert a verified agent model into BioIR (evidence objects included)."""
-    case_id = str(model.get("case_id") or case.get("case_id") or "case")
+    case_id = str(case.get("case_id") or model.get("case_id") or "case")
+    if model.get("case_id") and case.get("case_id") and str(model.get("case_id")) != str(case.get("case_id")):
+        # never let an agent model override the authoritative case.json identity
+        case_id = str(case.get("case_id"))
     ir = BioIR(case_id=case_id, mode=model.get("mode") or
                (case.get("task") or {}).get("mode", "generate"),
                title=model.get("title") or case.get("title", ""))
@@ -205,6 +391,7 @@ def to_ir(model: Dict[str, Any], case: Dict[str, Any]) -> BioIR:
         "status": review.get("status", ""),
         "notes": review.get("notes", ""),
         "unresolved": len(model.get("unresolved", []) or review.get("unresolved", []) or []),
+        "relation_reviews": len(review.get("relation_reviews", []) or []),
     }
     raw_unresolved = model.get("unresolved", []) or review.get("unresolved", []) or []
     for item in raw_unresolved:
@@ -316,14 +503,17 @@ def to_ir(model: Dict[str, Any], case: Dict[str, Any]) -> BioIR:
                 id=f"U{len(ir.uncertainties)+1:02d}", scope=f"interaction:{inter.id}",
                 kind="negated_statement", detail=it.get("note", "negated in source"),
                 action="dashed_edge_with_cross", evidence=evs))
+    base_dir = case.get("_case_dir", "") or ""
     for d in model.get("data", []) or []:
+        ok, note = _verify_data_source(d.get("source", ""), d.get("value"), base_dir)
         ir.data_mappings.append(DataMapping(
             id=d.get("id") or f"D{len(ir.data_mappings)+1:02d}", entity=d.get("entity", ""),
             metric=d.get("metric", "value"), value=d.get("value"), unit=d.get("unit", ""),
             group=d.get("group", ""), timepoint=d.get("timepoint", ""),
             signif=d.get("signif", ""), source=d.get("source", ""),
             transform=d.get("transform", "none"), channel=d.get("channel", "fill"),
-            encoding_value=str(d.get("encoding", "")), missing=bool(d.get("missing", False))))
+            encoding_value=str(d.get("encoding", "")), missing=bool(d.get("missing", False)),
+            source_verified=ok, source_note=note))
     if not ir.compartments:
         for comp in extract.DEFAULT_COMPARTMENTS:
             ir.compartments.append(Compartment(id=comp["id"], name=comp["name"],
@@ -373,6 +563,16 @@ def scaffold(case: Dict[str, Any], base_dir: str) -> Dict[str, Any]:
             "recruited) instead of treating every membrane-band molecule as transmembrane.",
             "Mark negation, conditions, hedging, conflicting claims and unresolved items "
             "explicitly instead of guessing.",
+            "For every relation, re-read the quoted sentence and verify that it names both "
+            "endpoints, states the same direction (active or passive voice), and carries every "
+            "condition and qualifier; record this in semantic_review.relation_reviews with the "
+            "supporting proposition, locator, direction, conditions, explicitness and result. "
+            "A quote that merely exists in the file is not evidence that it supports the relation.",
+            "Every data mapping must cite a real data file and locator that exist in the case "
+            "materials (source e.g. 'data.csv:row3' or 'data.json#/data/0'); value, unit, group, "
+            "timepoint and significance must come from that source. Never treat a missing value "
+            "as zero; unverified values are not drawn as confirmed numbers.",
+            "Set the model case_id to the exact case.json case_id; it cannot be overridden.",
             "Do not add mechanism steps that the material does not state.",
             "Set semantic_review.status to 'done' only after re-reading the sources.",
         ],

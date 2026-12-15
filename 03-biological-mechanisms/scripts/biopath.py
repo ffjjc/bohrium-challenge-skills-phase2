@@ -394,21 +394,33 @@ def _apply_ops(input_svg: str, out_dir: str, ops: List[Dict[str, Any]]) -> Dict[
         dst = os.path.join(out_dir, f"edited_{idx + 1}.svg")
         kind = op.get("op", "set_text")
         target = op.get("target")
-        if not target and op.get("target_text"):
-            target = edit_mod.find_id_by_text(current, op["target_text"])
+        try:
+            if not target and op.get("target_text"):
+                target = edit_mod.find_id_by_text(current, op["target_text"])
+                if not target:
+                    return {"error": f"no unique object with text {op['target_text']!r} "
+                                     f"(missing or ambiguous)",
+                            "failed_op": idx, "operations": steps, "output": current,
+                            "available": [o["id"] for o in edit_mod.list_objects(current)]}
             if not target:
-                return {"error": f"no object with text {op['target_text']!r}",
-                        "available": [o["id"] for o in edit_mod.list_objects(current)]}
-        if kind == "set_text":
-            rec = edit_mod.set_text(current, dst, target, str(op.get("value", "")))
-        elif kind == "set_relation":
-            rec = edit_mod.set_relation(current, dst, target, str(op.get("value", "")))
-        elif kind == "set_style":
-            value = op.get("value", {})
-            props = json.loads(value) if isinstance(value, str) else value
-            rec = edit_mod.set_style(current, dst, target, props)
-        else:
-            return {"error": f"unsupported op {kind}"}
+                return {"error": "edit operation has no target id or target_text",
+                        "failed_op": idx, "operations": steps, "output": current}
+            if kind == "set_text":
+                rec = edit_mod.set_text(current, dst, target, str(op.get("value", "")))
+            elif kind == "set_relation":
+                rec = edit_mod.set_relation(current, dst, target, str(op.get("value", "")))
+            elif kind == "set_style":
+                value = op.get("value", {})
+                props = json.loads(value) if isinstance(value, str) else value
+                if not isinstance(props, dict):
+                    raise ValueError("set_style value must be a JSON object of attributes")
+                rec = edit_mod.set_style(current, dst, target, props)
+            else:
+                return {"error": f"unsupported op {kind}", "failed_op": idx,
+                        "operations": steps, "output": current}
+        except Exception as exc:
+            return {"error": f"operation {idx + 1} ({kind}) failed: {type(exc).__name__}: {exc}",
+                    "failed_op": idx, "operations": steps, "output": current}
         if rec.get("degraded"):
             rec["degraded"] = True
         steps.append(rec)
@@ -444,19 +456,54 @@ def edit_case(case_path: str, out_dir: str) -> Dict[str, Any]:
     if not ops:
         limitations.append("no edit operation could be resolved")
 
-    applied = _apply_ops(svg, out_dir, ops) if svg and ops else {"error": "nothing to edit"}
+    applied = _apply_ops(svg, out_dir, ops) if svg and ops else {"error": "nothing to edit",
+                                                                 "operations": [], "output": svg}
     if applied.get("error"):
         limitations.append(applied["error"])
-        result = {"case_id": case.get("case_id", ""), "status": "failed",
-                  "figure_svg": None, "limitations": limitations,
-                  "edit": {"operations": [], "error": applied["error"]}}
+        steps = applied.get("operations", []) or []
+        partial_edit = bool(steps)
+        fail_status = "partial" if partial_edit else "failed"
+        last_svg = applied.get("output") or svg
+        editable = (os.path.basename(last_svg)
+                    if partial_edit and last_svg and os.path.exists(last_svg) else None)
+        result = {
+            "case_id": case.get("case_id", ""),
+            "status": fail_status,
+            "editable_source": ({"path": editable, "format": "svg", "editable_text": True}
+                                if editable else ""),
+            "export_artifact": {},
+            "content_map": {"entities": [], "relations": [],
+                            "edit_operations": steps, "sources": []},
+            "compliance_checks": {"edit_error": applied["error"],
+                                  "completed_operations": len(steps)},
+            "exceptions": [{"kind": "edit_error", "detail": applied["error"],
+                            "ref": f"operation {applied.get('failed_op', 0) + 1}"}],
+            "figure_svg": editable, "limitations": limitations,
+            "edit": {"operations": steps, "error": applied["error"],
+                     "failed_op": applied.get("failed_op"),
+                     "rollback_or_partial_policy": ("earlier successful operations kept and "
+                                                    "reported as partial" if partial_edit
+                                                    else "no operation applied; no output written")},
+        }
         contract, contract_meta = contract_adapter.discover(case, base_dir)
         check = _final_contract(out_dir, result, contract, case.get('case_id', ''), contract_meta)
+        _write_json(os.path.join(out_dir, "contract_report.json"),
+                    {"meta": contract_meta, "violations": check["violations"],
+                     "status": check["status"], "disk_status": check["disk"].get("status")})
+        _write_json(os.path.join(out_dir, "edit_report.json"),
+                    {"input": svg, "output": applied.get("output"), "operations": steps,
+                     "error": applied["error"], "failed_op": applied.get("failed_op"),
+                     "status": fail_status})
         _write_json(os.path.join(out_dir, "run_status.json"), {
-            "case_id": case.get("case_id", ""), "status": "failed",
-            "contract": {"status": check["status"], "disk_status": check["disk"].get("status")},
+            "case_id": case.get("case_id", ""), "status": fail_status,
+            "mode": "edit", "edit_error": applied["error"],
+            "operations_completed": len(steps),
+            "contract": {"status": check["status"],
+                         "disk_status": check["disk"].get("status")},
             "issues": [], "limitations": limitations})
-        return {"status": "failed", "reason": applied["error"], "contract": check["status"]}
+        return {"status": fail_status, "reason": applied["error"],
+                "contract": check["status"], "result_exists": True,
+                "completed_operations": len(steps)}
 
     current = applied["output"]
     diff = edit_mod.diff_svg(svg, current,
@@ -496,6 +543,14 @@ def edit_case(case_path: str, out_dir: str) -> Dict[str, Any]:
     status = "success"
     if degraded or req_fail or not render_after.get("pdf") or not render_after.get("png"):
         status = "partial"
+    if diff["non_target_changes"]:
+        status = "partial"
+        limitations.append("unauthorized non-target changes detected: "
+                           f"{diff['non_target_changes'][:6]}")
+    if pix and (pix.get("fidelity", {}).get("untouched_structure") is False):
+        if status == "success":
+            status = "partial"
+        limitations.append("fidelity report shows structure changed beyond the edited objects")
     if not diff["changed"]:
         status = "failed"
         limitations.append("edit produced no change in the target object")
@@ -522,7 +577,7 @@ def edit_case(case_path: str, out_dir: str) -> Dict[str, Any]:
                                  "locator": "input svg", "quote": "source object retained",
                                  "reviewed": "structure_only"}],
                    "uncertainties": [], "unresolved": [], "data_mappings": [],
-                   "edit_operations": ops}
+                   "edit_operations": applied["operations"]}
         edit_legend = [{"text": r.get("text", ""), "satisfied": r.get("satisfied")}
                        for r in legend_check]
         adapted = contract_adapter.adapt(

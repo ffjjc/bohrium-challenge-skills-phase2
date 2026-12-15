@@ -70,21 +70,32 @@ def list_objects(path: str) -> List[Dict[str, Any]]:
 
 
 def find_id_by_text(path: str, text: str) -> Optional[str]:
-    """Resolve a visible label to the id of the element that holds it."""
+    """Resolve a visible label to the id of the unique element that holds it.
+
+    If more than one element carries the same text, the target is ambiguous and
+    None is returned (the caller reports it instead of editing the wrong object).
+    """
     target = re.sub(r"\s+", " ", text or "").strip().lower()
     tree = load(path)
+    exact = []
+    partial = []
     for el in tree.getroot().iter():
         if _tag(el) != "text":
             continue
         content = re.sub(r"\s+", " ", "".join(el.itertext())).strip().lower()
-        if content == target and el.get("id"):
-            return el.get("id")
-    for el in tree.getroot().iter():
-        if _tag(el) != "text":
+        eid = el.get("id")
+        if not eid:
             continue
-        content = re.sub(r"\s+", " ", "".join(el.itertext())).strip().lower()
-        if target and target in content and el.get("id"):
-            return el.get("id")
+        if content == target:
+            exact.append(eid)
+        elif target and target in content:
+            partial.append(eid)
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        return None
+    if len(partial) == 1:
+        return partial[0]
     return None
 
 
@@ -347,12 +358,59 @@ def _collect(tree: ET.ElementTree) -> Dict[str, Any]:
             "styles": sorted(styles), "transforms": sorted(transforms)}
 
 
+def _anon_map(tree: ET.ElementTree) -> Dict[str, Any]:
+    """Stable structural signature of every element that has no id-bearing ancestor."""
+    out: Dict[str, Any] = {}
+    root = tree.getroot()
+
+    def walk(el: ET.Element, path: str, under_id: bool) -> None:
+        eid = el.get("id")
+        has_id = under_id or bool(eid)
+        tag = _tag(el)
+        if not has_id:
+            out[path] = {
+                "tag": tag,
+                "attrs": {k: v for k, v in sorted(el.attrib.items())},
+                "text": re.sub(r"\s+", " ", (el.text or "")).strip(),
+            }
+        counts: Dict[str, int] = {}
+        for child in list(el):
+            ctag = _tag(child)
+            idx = counts.get(ctag, 0)
+            counts[ctag] = idx + 1
+            walk(child, f"{path}/{ctag}[{idx}]", has_id)
+
+    walk(root, f"{_tag(root)}[0]", False)
+    return out
+
+
 def diff_svg(before: str, after: str, allowed_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     tb, ta = load(before), load(after)
     ib, ia = _index(tb), _index(ta)
     allowed = set(allowed_ids or [])
     changes: List[Dict[str, Any]] = []
     non_target: List[str] = []
+    anonymous_changes: List[Dict[str, Any]] = []
+    ab, aa = _anon_map(tb), _anon_map(ta)
+    for path in sorted(set(ab) | set(aa)):
+        b_el, a_el = ab.get(path), aa.get(path)
+        if b_el == a_el:
+            continue
+        item: Dict[str, Any] = {"path": path, "tag": (a_el or b_el).get("tag", "")}
+        if b_el is None:
+            item.update(kind="added", after=a_el)
+        elif a_el is None:
+            item.update(kind="removed", before=b_el)
+        else:
+            diff = {}
+            for key in sorted(set(b_el["attrs"]) | set(a_el["attrs"])):
+                if b_el["attrs"].get(key) != a_el["attrs"].get(key):
+                    diff[key] = [b_el["attrs"].get(key), a_el["attrs"].get(key)]
+            if b_el.get("text") != a_el.get("text"):
+                diff["#text"] = [b_el.get("text"), a_el.get("text")]
+            item.update(kind="changed", changes=diff)
+        anonymous_changes.append(item)
+        non_target.append("anonymous:" + path)
     for oid in sorted(set(ib) & set(ia)):
         eb, ea = ib[oid], ia[oid]
         attrs_b = dict(eb.attrib)
@@ -405,6 +463,8 @@ def diff_svg(before: str, after: str, allowed_ids: Optional[List[str]] = None) -
     ])
     return {"changed": changes, "added": added, "removed": removed,
             "non_target_changes": non_target,
+            "anonymous_changes": anonymous_changes,
+            "anonymous_elements_before": len(ab), "anonymous_elements_after": len(aa),
             "sha256_before": _sha(before), "sha256_after": _sha(after),
             "preserved_ids": len(set(ib) & set(ia)), "preserved": preserved}
 
