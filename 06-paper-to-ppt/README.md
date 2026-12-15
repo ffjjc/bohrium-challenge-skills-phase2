@@ -25,6 +25,8 @@ scripts/build_deck.py        按规划生成 PPTX
 scripts/render_deck.py       PDF/PNG 渲染（LibreOffice 或 COM）
 scripts/validate_deck.py     结构与版式校验
 scripts/validate_evidence.py 数值/单位/归属/因果/图表校验
+scripts/validate_pptx_content.py 成品文本/表格/图表/备注反向核验
+scripts/validate_integrity.py 最终页数字绑定、条件保留与跨页一致性
 scripts/compose_result_data.py 页级溯源与 evidence_map
 scripts/finalize_result.py   按契约组装 result.json
 scripts/win_com_render.ps1   Windows 渲染兜底
@@ -33,4 +35,4 @@ examples/minimal-example.md  完整示例
 assets/notesMaster.xml       模板缺备注母版时的兜底部件
 ```
 
-版本 V1.1.1（2026-12-15）。运行环境与限制见 `SUBMISSION.md`。
+版本 V2.0.0（2026-12-15，独立第五次提交候选，基于 V1.2.0 的公开方法继续开发）。运行环境与限制见 `SUBMISSION.md`。

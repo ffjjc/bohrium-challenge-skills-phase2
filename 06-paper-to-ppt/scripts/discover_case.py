@@ -19,7 +19,8 @@ ALIASES = {
     "case_id": ["case_id", "caseid", "id", "case"],
     "task": ["task", "task_md", "task_file", "instructions"],
     "paper": ["paper", "paper_pdf", "pdf", "source", "sources", "papers"],
-    "template": ["template", "template_pptx", "template_file", "starting_deck", "deck_template"],
+    "template": ["template", "template_pptx", "template_file", "deck_template"],
+    "starting_deck": ["starting_deck", "starting_pptx", "existing_deck", "starting_file"],
     "audience": ["audience", "listeners"],
     "language": ["language", "lang"],
     "duration": ["duration", "duration_minutes", "minutes", "time"],
@@ -72,7 +73,7 @@ def resolve_files(case_dir, data, concepts, contract_path=None):
     """Resolve referenced input files; contract output paths are not inputs."""
     out = []
     refs = []
-    for concept in ("paper", "template"):
+    for concept in ("paper", "template", "starting_deck"):
         for hit in concepts.get(concept, []):
             value = hit.get("preview")
             if isinstance(value, str):
@@ -149,7 +150,24 @@ def main():
     contract = None
     contract_path = None
     if contract_hits:
-        contract_path = contract_hits[0]["path"]
+        scored = []
+        for h in contract_hits:
+            key = str(h.get("key", "")).lower()
+            is_dict = h.get("value_type") == "dict"
+            # a real output contract is an object; a file list or a nested id
+            # merely sharing a key name must not win.
+            if key == "outputs" and not is_dict:
+                continue
+            if not is_dict and key not in ("output_contract", "contract", "result_contract", "expected_outputs"):
+                continue
+            score = (10 if is_dict else 0)
+            score += {"output_contract": 10, "result_contract": 8, "contract": 6,
+                      "expected_outputs": 4, "outputs": 2}.get(key, 0)
+            score -= len(h.get("path", "").split("."))
+            scored.append((score, h))
+        if scored:
+            scored.sort(key=lambda x: (-x[0], x[1]["path"]))
+            contract_path = scored[0][1]["path"]
     files = resolve_files(case_dir, data, concepts, contract_path)
     if contract_hits:
         node = data

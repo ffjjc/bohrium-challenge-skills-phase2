@@ -57,3 +57,21 @@
 ```
 
 冲突说明会进入 result 的 uncertainty，原文不改。
+
+## 5. scope_terms（限定条件必须留在页面上）
+
+```json
+"scope_terms": ["25 °C", "1 atm"]
+```
+
+每个词必须出现在该 claim 映射的每一页可见文本或原生表格中；只写在备注、limitations 或讲稿中不算。缺少任一词为 P0 `scope_condition_missing`。只列真正决定结论适用范围的短词，不要把整个句子拆进去。
+
+## 6. metric_key / condition_key（跨页同指标一致性）
+
+在 `bindings` 条目中可选写：
+
+```json
+{"value": "1.85", "unit": "W/mK", "evidence_id": "E-p1-0004", "metric_key": "thermal_conductivity", "condition_key": "25C_1atm_dense"}
+```
+
+同一 `(metric_key, unit, condition_key)` 在全文只应有一个数值；不同页出现不同数值为 P0 `cross_slide_metric_conflict`。温度、气氛、实验组不同就写进 `condition_key`，不要用相同 key 掩盖条件差异。未写 `metric_key` 的普通 binding 不受此检查影响。
