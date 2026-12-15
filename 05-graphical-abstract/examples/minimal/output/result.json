@@ -11,7 +11,7 @@
       "evidence": [
         "s_wet"
       ],
-      "status": "supported"
+      "status": "completed"
     },
     {
       "claim_id": "c_flux",
@@ -19,7 +19,7 @@
       "evidence": [
         "s_flux"
       ],
-      "status": "supported"
+      "status": "completed"
     },
     {
       "claim_id": "c_deg",
@@ -27,7 +27,7 @@
       "evidence": [
         "s_deg"
       ],
-      "status": "supported"
+      "status": "completed"
     },
     {
       "claim_id": "c_concl",
@@ -35,7 +35,7 @@
       "evidence": [
         "s_cond"
       ],
-      "status": "supported"
+      "status": "completed"
     }
   ],
   "sources": [
@@ -113,7 +113,7 @@
       "role": "pdf",
       "name": "graphical_abstract.pdf",
       "bytes": 55127,
-      "sha256": "52e1fdd166298dab60a3459887a283768c8cdcbe4d4fb351e49d33e513e66b67"
+      "sha256": "397f502dd4c44ae7177b35f9ae0adbb884c903d925285acf664bb84114b6f95b"
     }
   ],
   "compression": {
@@ -126,7 +126,9 @@
     "passed": 18,
     "failed": 0,
     "p0_failed": 0,
-    "failed_checks": []
+    "failed_checks": [],
+    "evidence_ok": true,
+    "evidence_issues": 0
   },
   "contract_values": {
     "case_id": "SYN-A-001",
@@ -254,5 +256,9 @@
   "limits": {
     "interface_example_available": false,
     "note": "official case/result schema was not published to participants; this result follows the case contract as found at run time"
-  }
+  },
+  "figure_svg": "figure.svg",
+  "figure_png": "figure.png",
+  "print_pdf": "figure_print.pdf",
+  "contract_conflicts": []
 }

@@ -21,7 +21,7 @@ import os
 import re
 import unicodedata
 
-VERSION = "1.1.0-rc"
+VERSION = "1.1.1"
 SKILL_NAME = "sci-graph-abstract"
 
 # ---------------------------------------------------------------- files / io

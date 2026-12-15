@@ -91,7 +91,7 @@ python -c "import sys; sys.path.insert(0,'scripts'); import sgab_core; print(sga
 
 `export_artifacts.py`：`--svg --out --scale --png-name --pdf-name`，环境变量 `SGAB_RENDERERS` 限定后端顺序。
 
-`validate_artifacts.py`：`--work --out --scale`，输出 V01–V14 与 `summary`。
+`validate_artifacts.py`：`--work --out --scale`，输出 V01–V18 与 `summary`（生成路径；编辑路径不调用）。
 
 ## 5. 方法与实现要点
 
@@ -100,8 +100,8 @@ python -c "import sys; sys.path.insert(0,'scripts'); import sgab_core; print(sga
 3. **确定性版式**：M5 由内容选档位、算几何，id 由语义 id 派生；同输入两次运行 `scene.json` 完全一致。
 4. **可编辑输出**：M7 直接序列化文本节点，不做轮廓化；`data-*` 属性携带 claim/measurement/relation 绑定。
 5. **可核验导出**：M8 探测真实后端渲染，校验尺寸、页数与像素非空。
-6. **自动校验**：V01–V14 覆盖解析、引用、越界、碰撞、字号、图表映射、证据闭合、导出有效性、字体、画布、条件保留、对比度。
-7. **契约适配**：M9 依据案例契约映射字段；契约里是文件名的复制产物，是字段说明的写入真实值（见 `SKILL.md` §10）。
+6. **自动校验**：V01–V18 覆盖解析、引用、越界、碰撞、字号、图表映射、证据闭合、导出有效性、字体、画布、条件保留、对比度、关系证据、箭头不穿越节点、几何与数据一致、压缩决策落地；M9b 的 `validate_evidence.check` 结果并入最终状态。编辑任务不跑这 18 项，只记录 `change_records`、几何同步与像素改动范围。
+7. **契约适配**：M9 依据案例契约映射字段；契约里是文件名的复制产物，是字段说明的写入真实值；契约顶层字段落在根层级（扁平契约）或嵌套路径，`outputs` 为副本（见 `SKILL.md` §10）。
 
 ## 6. 限制
 
@@ -161,3 +161,12 @@ python scripts/validate_evidence.py --evidence-map out/evidence_map.json \
 | ECC | 按面板压缩 | 每面板保留首条受支持 claim，其余进图注行，条件进脚注且脚注高度自适应；V18 复核压缩决策与图面一致 |
 
 最小示例见 `examples/minimal/`：一份输入、一条命令、一份示意输出（PNG/SVG）与预期 `result.json` 摘要。
+
+## 12. 1.1.1 变更记录（最终提交候选）
+
+| 编号 | 变更 | 行为差别 |
+|-|-|-|
+| FIN-01 | 契约字段原路径落位 | 扁平契约（顶层 `figure_svg` 等）现在写入 `result.json` 根层级；嵌套契约写入对应嵌套路径；`outputs`/`contract_values` 仅作副本。同名同义的流水线字段（`case_id/status/summary/sources/uncertainty/change_records/title`）保留流水线值；语义不同的元数据字段不覆盖，冲突列在 `contract_conflicts` |
+| FIN-02 | 最终状态统一 | M9b 证据校验失败 → `result.json` 降为 `partial` 并写 `evidence_check_failed`（含问题清单）；预算耗尽同样经 `finalize_result.apply_update` 改写；顶层 `status`、`outputs`/`contract_values` 中每个 `status` 字段同步，不再出现顶层与契约字段互相矛盾 |
+| FIN-03 | 多来源摘录联合判定 | 同一 claim 引用多个 passage（如结果段与摘要）时，`number_outside_cited_passage` 只在**所有**已绑定来源的摘录都没有该数字时才告警，且只告警一次；数字必须出现在至少一条已绑定摘录中 |
+| FIN-04 | 文档更正 | 明确编辑路径不运行 V01–V18，`validation.note` 写明只跑了 change_records/几何同步/像素比对；lxml 仅为编辑分支依赖；V01–V14 表述统一为 V01–V18 |

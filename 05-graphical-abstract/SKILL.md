@@ -172,11 +172,12 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 
 `result.json` 必须带 `case_id` 与案例原始 `output_contract` 覆盖的字段。适配规则：
 
-- 契约值形状照原样保留：嵌套对象仍是嵌套对象，列表仍是列表，标量仍落在原字段路径上；`result.outputs` 给出按契约结构复刻的完整副本，`contract_values` 保留扁平 `路径 → 值` 便于对照。
+- 契约顶层字段写在**根层级**（如 `figure_svg: "figure.svg"` 要求 `result.json` 根部的 `figure_svg`），嵌套契约写在**嵌套路径**；`result.outputs` 保留按契约结构复刻的完整副本，`contract_values` 保留扁平 `路径 → 值` 便于对照。根层级写入时，与流水线自身字段同名同义的（`case_id/status/summary/sources/uncertainty/change_records/title`）保留流水线计算的更完整值；语义不同的流水线元数据（`artifacts/validation/compression/outputs/limits/key_results/...`）不被覆盖，冲突记 `contract_conflicts`。
 - 契约说明里写明类型（`integer`/`number`/`boolean`/`list of`/`object`）时按该类型转换，转换不了记 `type_mismatch`，不硬塞。
 - 契约值是**文件名**（`*.svg/*.png/*.pdf`）时，把产物复制成该文件名；带合法子目录（如 `figures/ga.svg`）时在输出目录内建子目录复制，`contract_mapping.action = copied artifact to the contract subpath`；子路径含 `..`、绝对路径或越界时拒绝并记 `contract_unresolved`。
 - 契约值是**字段说明**（"one of: completed, partial, failed"、"one sentence summary"）时，不复制说明文字，改用实际值，并记录 `action = filled from the produced result`。
 - 无法机械推导的字段写 `null`，并在 `contract_unresolved` 与 `uncertainty` 中列出；有未解决字段时 `status` 不得为 `completed`。
+- 最终状态只有一个：M9 之后若 M9b（证据映射校验）失败或墙钟预算耗尽，`result.json` 顶层 `status`、`outputs`/`contract_values` 中的每个 `status` 字段一起降为 `partial`，并在 `uncertainty` 写明原因（`evidence_check_failed` / `budget_exhausted`）。顶层与契约字段不得互相矛盾。
 
 状态词表只用：`completed` / `partial` / `failed`。`partial` 必须同时给出失败项（`validation.failed_checks`、`missing_artifacts`、`contract_unresolved` 之一）。不使用平台内部枚举（success/stuck 等），也不用"完成"掩盖缺件。
 
@@ -195,6 +196,8 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 3. `apply_edits()` 只改目标节点，其余字节尽量不变；`diff()` 给出结构差异；`pixel_compare()` 报告改动区域外的像素差比例（默认阈值 0.004，超过即失败）。
 4. **定量编辑**：`replace_value` 命中柱值标签（`text-barval-*`）时，按该柱的 `data-baseline`、`data-px-per-unit` 重算 `y`/`height` 并同步 `data-bar-value`，`change_records.records[].geometry_sync` 记录新旧高度；柱找不到或缺少比例数据时返回 `geometry_sync.status != synced` 且 `ok=false`。非定量文本的替换不产生几何同步。
 5. 找不到或不唯一的 id → 不写文件，返回候选列表。宁可失败，不要改错元素。
+6. 编辑路径的校验与生成路径不同：只做 `change_records` 一致性、定量几何同步、逐像素改动范围与 SVG 重新审计，**不运行生成路径的 V01–V18 十八项校验**；`result.json.validation` 说明实际跑了哪些检查，不得把编辑说成"18/18 通过"。
+7. lxml 只在编辑分支必需；生成路径没有 lxml 也能完整产出（见 §12）。
 
 ## 12. 异常与降级矩阵
 
@@ -209,8 +212,9 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 | 画布超限 | V11 失败 | 以契约为准重排；契约未规定时按内容选档位，不缩放整图 |
 | 导出后端缺失 | `export_report.ok=false` | 交 SVG，`status=partial`，写明缺失后端 |
 | 重复 id / 悬空引用 | M7 审计失败 | 非零退出，不产出半成品 SVG |
-| lxml 缺失 | 生成路径仍完成；编辑路径返回 `lxml_missing` | 生成用标准库 XML 解析器审计（`svg_audit.json.parser = stdlib`）；编辑模式不写文件并说明需要 lxml |
-| 全局时间预算耗尽 | `run_log.budget.exhausted=true`，阶段状态 `skipped_budget_exhausted` | 跳过剩余阶段，`result.json` 增加 `budget_exhausted` 不确定项并降为 `partial`；已写出的产物保留 |
+| lxml 缺失 | 生成路径仍完成；**只有编辑分支**需要 lxml，缺了返回 `lxml_missing` | 生成用标准库 XML 解析器审计（`svg_audit.json.parser = stdlib`）；编辑模式不写文件并说明需要 lxml |
+| 全局时间预算耗尽 | `run_log.budget.exhausted=true`，阶段状态 `skipped_budget_exhausted` | 跳过剩余阶段，`result.json` 顶层与契约内每个 `status` 一起降为 `partial`，加 `budget_exhausted` 不确定项；已写出的产物保留 |
+| 证据映射校验失败 | M9b `evidence_check.ok=false` | 记 `evidence_check_failed` 与问题清单，状态降为 `partial`（顶层与 `outputs`/`contract_values` 内的 `status` 同步） |
 | 材料路径越界 | M1/M2 记 `path_refused` | 不打开根外文件（`../`、绝对路径、越出根的符号链接），在 `run_inputs.json` 记 `within_root=false` |
 | 旧输出残留 | 启动时清理已知产物名 | 记录 `removed_stale_outputs`，避免旧 SVG/result 被当作本次输出 |
 
@@ -223,7 +227,7 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 5. 单位、条件、循环次数写在图面上，不只在 caption。
 6. SVG 里正文是真文本（可选中），不是路径轮廓。
 7. 重复运行两次，`scene.json` 的坐标与 id 完全一致（确定性）。
-8. `validate_artifacts.py` 的 V01–V18 全过，或失败项都被写进 `result.json`（V15 关系证据、V16 箭头不穿越、V17 几何与数据一致、V18 压缩决策落地）。
+8. `validate_artifacts.py` 的 V01–V18 全过，或失败项都被写进 `result.json`（V15 关系证据、V16 箭头不穿越、V17 几何与数据一致、V18 压缩决策落地）；M9b 的 `validate_evidence.check` 为 `ok=true`。编辑任务不跑这 18 项，改看 `change_records` 与几何同步记录。
 9. PNG/PDF 能打开且尺寸与画布一致（V08/V09/V12）。
 10. 没有把契约里的说明文字当作结果值填回。
 
@@ -237,8 +241,9 @@ M3 之前必须由 Agent 写出这份 spec。它是唯一需要"读懂材料"的
 
 ## 15. 版本与维护
 
-- 版本：`sgab_core.VERSION`，与 `result.json` 的 `skill.version` 一致。当前 `1.1.0-rc`。
+- 版本：`sgab_core.VERSION`，与 `result.json` 的 `skill.version` 一致。当前 `1.1.1`（最终提交候选）。
 - `1.0.0 → 1.1.0-rc` 变更：claim↔原文数值/单位/对象/极性/方向一致性校验；表格测量按声明行/列/表头单位核验；无证据关系不上图、降级需相关措辞；圆形半径取自元素本身；定量标签编辑同步重算柱几何；契约按嵌套结构/类型/合法子路径落位并产出 `outputs`；证据映射按语义绑定（柱→测量、箭头→关系、实体→实体编号）；PDF 用 pypdf/pdftoppm 真实校验；材料路径限制在输入根并清理旧输出；lxml 缺失时生成路径降级；全局墙钟预算被执行；V15–V18 四项校验。理由见 `references/usage.md` 的版本说明。
+- `1.1.0-rc → 1.1.1` 变更：契约字段按契约原路径落位（扁平契约写根层级、嵌套契约写嵌套路径，`outputs` 仅作副本）；同一 claim 多个来源的 `number_outside_cited_passage` 改为按全部绑定来源的摘录联合判断，不再按单个来源重复告警；M9b 证据映射校验纳入最终状态（失败即 `partial` 并写 `evidence_check_failed`）；降级时顶层与契约内所有 `status` 字段同步，`apply_update` 统一改写入磁盘；`hypothesis_drawn_as_fact` 只在 spec 显式把假设关系声明为 `drawn_as=established` 时触发（`hypothesis` 关系一律虚线绘制）。
 - 改版式或改判定规则必须同步升版本，并在 `references/` 记一条变更理由。
 - `resources/` 的档位配置是唯一调参入口；改阈值请改配置，不要改脚本常量。
 

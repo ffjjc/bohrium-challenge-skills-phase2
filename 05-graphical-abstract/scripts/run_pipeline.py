@@ -215,29 +215,44 @@ def run(case_path, task_md, work, out, spec_path=None, edit_spec=None, canvas=No
         work, cvs, scale=scale), STAGE_BUDGET["M8b"], deadline)
 
     fin = _stage(log, "M9", "finalize", lambda: finalize_result.run(work, out, artifacts), STAGE_BUDGET["M9"], deadline)
+    log["status"] = (fin or {}).get("status", "unknown") if isinstance(fin, dict) else "unknown"
     if isinstance(fin, dict) and fin.get("evidence_map"):
         ev = _stage(log, "M9b", "evidence_map", lambda: validate_evidence.check(
             os.path.join(out, "evidence_map.json"), os.path.join(work, "scene.json"), svg_path),
                 deadline)
         if isinstance(ev, dict):
             core.save_json(os.path.join(work, "evidence_check.json"), ev)
+        # the evidence check is part of the result, not a side note: a failed check
+        # downgrades the status in result.json (top level and every status field)
+        ev_ok = isinstance(ev, dict) and bool(ev.get("ok"))
+        ev_bad = [] if ev_ok else ((ev or {}).get("issues") or [{"type": (ev or {}).get("error", "evidence_check_failed")}])
+        if not ev_ok:
+            upd = finalize_result.apply_update(
+                out, status="partial",
+                add_uncertainty=[{"item": "evidence_check_failed", "state": "partial",
+                                  "issues": ev_bad[:12], "issue_count": len(ev_bad)}],
+                validation_patch={"evidence_ok": False, "evidence_issues": len(ev_bad)})
+            log["status"] = (upd or {}).get("status", "partial")
+        else:
+            upd = finalize_result.apply_update(out, validation_patch={"evidence_ok": True,
+                                                                      "evidence_issues": 0})
+            log["status"] = (upd or {}).get("status", log.get("status"))
+        log["evidence_check"] = {"ok": ev_ok, "issues": len(ev_bad)}
 
-    log["status"] = (fin or {}).get("status", "unknown") if isinstance(fin, dict) else "unknown"
+    # a re-read keeps the log consistent with whatever result.json now says
+    res_now = core.load_json(os.path.join(out, "result.json")) or {}
+    if isinstance(res_now, dict) and res_now.get("status"):
+        log["status"] = res_now["status"]
     if log.get("budget_exhausted"):
         # a stage was skipped for lack of time: the result says so and cannot stay "completed"
-        res_path = os.path.join(out, "result.json")
-        res = core.load_json(res_path) if os.path.exists(res_path) else None
-        if isinstance(res, dict):
-            unc = res.setdefault("uncertainty", [])
-            if isinstance(unc, list):
-                unc.append({"item": "budget_exhausted",
-                            "detail": "a pipeline stage was skipped because the %ss wall-clock budget ran "
-                                      "out; the figure or its checks are incomplete" % int(total_budget)})
-            if res.get("status") == "completed":
-                res["status"] = "partial"
-            res["status"] = res.get("status") or "partial"
-            core.save_json(res_path, res)
-            log["status"] = res.get("status")
+        upd = finalize_result.apply_update(
+            out, status="partial",
+            add_uncertainty=[{"item": "budget_exhausted",
+                              "detail": "a pipeline stage was skipped because the %ss wall-clock "
+                                        "budget ran out; the figure or its checks are incomplete"
+                                        % int(total_budget)}])
+        if isinstance(upd, dict):
+            log["status"] = upd.get("status", "partial")
     log["budget"] = {"total_seconds": total_budget,
                      "wall_seconds": round(time.time() - t_start, 2),
                      "exhausted": bool(log.get("budget_exhausted"))}

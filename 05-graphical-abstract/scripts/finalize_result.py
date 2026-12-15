@@ -16,6 +16,7 @@ the substitution is logged.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -264,6 +265,103 @@ def materialize_contract(contract_raw, values):
     return walk(contract_raw), notes
 
 
+# Pipeline metadata that has its own meaning in result.json. A contract field of
+# the same name is recorded in `outputs` but never allowed to overwrite it.
+RESERVED_PIPELINE_FIELDS = ("artifacts", "validation", "compression", "evidence_map",
+                            "contract_values", "outputs", "contract_type_notes",
+                            "contract_mapping", "contract_unresolved", "limits",
+                            "key_results", "task_type", "edit", "contract_conflicts")
+# Fields the pipeline writes at the root itself. They are never replaced by the
+# contract copy: the root value is the one the run actually computed.
+SAME_NAME_PIPELINE_FIELDS = ("case_id", "status", "summary", "sources", "uncertainty",
+                             "change_records", "title")
+
+
+def hoist_contract(result, contract_raw, outputs):
+    """Put contract fields at the paths the contract names, root included.
+
+    A contract written as flat top-level keys (``figure_svg``: "figure.svg") asks
+    for root fields; a nested contract asks for its nested objects. ``outputs``
+    keeps the full materialised tree as a supplemental record, but it does not
+    replace the path the contract actually names. Pipeline metadata whose meaning
+    differs from a same-named contract field is never overwritten; the clash is
+    reported in ``contract_conflicts`` and the contract value stays in ``outputs``.
+    """
+    conflicts = []
+    if not isinstance(contract_raw, dict) or not isinstance(outputs, dict):
+        return conflicts
+    for key in contract_raw:
+        if key not in outputs:
+            continue
+        if key in RESERVED_PIPELINE_FIELDS:
+            conflicts.append({"field": key, "reason": "reserved_pipeline_field",
+                              "kept": "pipeline value", "contract_value_in": "outputs"})
+            continue
+        if key in SAME_NAME_PIPELINE_FIELDS and key in result:
+            # the result already carries this field at the root with the same or a
+            # richer value (e.g. sources rows, uncertainty items with detail)
+            continue
+        result[key] = copy.deepcopy(outputs[key])
+    return conflicts
+
+
+def _walk_set_status(node, status):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if isinstance(v, (dict, list)):
+                _walk_set_status(v, status)
+            elif k.lower() in ("status", "result_status") and isinstance(v, str):
+                node[k] = status
+    elif isinstance(node, list):
+        for v in node:
+            _walk_set_status(v, status)
+
+
+def sync_status_fields(result, status):
+    """Keep the top-level status and every status field the result carries equal.
+
+    The contract may ask for ``status`` at the root, inside a nested object, or
+    in a flat ``contract_values`` path. A downgrade after finalize (evidence
+    check, budget) has to reach all of them, otherwise the result contradicts
+    itself.
+    """
+    result["status"] = status
+    # walk the whole result: a nested contract puts its status at the root
+    # (report.status), a flat contract under outputs and contract_values
+    _walk_set_status(result, status)
+    cv = result.get("contract_values")
+    if isinstance(cv, dict):
+        for k in list(cv.keys()):
+            if k.split(".")[-1].lower() in ("status", "result_status"):
+                cv[k] = status
+    return result
+
+
+def apply_update(out_dir, status=None, add_uncertainty=None, validation_patch=None,
+                 extra_fields=None):
+    """Reload result.json, fold in a late finding and rewrite it consistently.
+
+    Used after M9 (evidence check, wall-clock budget) so the final status is one
+    value everywhere in the file, not just at the top level.
+    """
+    path = os.path.join(out_dir, "result.json")
+    res = core.load_json(path)
+    if not isinstance(res, dict):
+        return None
+    if add_uncertainty:
+        unc = res.setdefault("uncertainty", [])
+        if isinstance(unc, list):
+            unc.extend(add_uncertainty)
+    if validation_patch and isinstance(res.get("validation"), dict):
+        res["validation"].update(validation_patch)
+    for k, v in (extra_fields or {}).items():
+        res[k] = v
+    final = status or res.get("status") or "partial"
+    sync_status_fields(res, final)
+    core.save_json(path, res)
+    return res
+
+
 def adapt_contract(contract_raw, produced, out_dir, ctx=None):
     """Map contract fields to produced files/values; copy files when the contract
     names a different filename for an artifact we already produced.
@@ -316,10 +414,32 @@ def adapt_contract(contract_raw, produced, out_dir, ctx=None):
                     if src is None:
                         unresolved.append({"field": path, "reason": "artifact not produced"})
             elif role and role in ctx:
-                values[path] = ctx[role]
-                decisions.append({"field": path, "role": role, "definition": node,
-                                  "value": ctx[role] if not isinstance(ctx[role], list) else "<list>",
-                                  "action": "filled from the produced result"})
+                val = ctx[role]
+                rel = _contract_relpath(node)
+                src_name = val if isinstance(val, str) else None
+                if rel and src_name and os.path.exists(os.path.join(out_dir, src_name)) \
+                        and os.path.abspath(os.path.join(out_dir, src_name)) != \
+                        os.path.abspath(os.path.join(out_dir, rel)):
+                    # a non-artifact field (evidence map, narrative...) whose contract
+                    # entry names a different filename: copy the produced file there
+                    okp, target_abs, relposix, why = _safe_subpath(rel, out_dir)
+                    if not okp:
+                        values[path] = None
+                        decisions.append({"field": path, "role": role, "definition": node,
+                                          "action": "refused subpath: %s" % why})
+                        unresolved.append({"field": path, "reason": why, "definition": node})
+                        return
+                    os.makedirs(os.path.dirname(target_abs), exist_ok=True)
+                    shutil.copyfile(os.path.join(out_dir, src_name), target_abs)
+                    values[path] = relposix
+                    decisions.append({"field": path, "role": role, "definition": node,
+                                      "value": relposix,
+                                      "action": "copied produced file to the contract filename"})
+                else:
+                    values[path] = val
+                    decisions.append({"field": path, "role": role, "definition": node,
+                                      "value": val if not isinstance(val, list) else "<list>",
+                                      "action": "filled from the produced result"})
             else:
                 values[path] = None
                 decisions.append({"field": path, "role": role or "unknown", "definition": node,
@@ -402,9 +522,12 @@ def build_edit_result(run_inputs, artifacts, out_dir, change_records):
         "contract_type_notes": type_notes,
         "contract_mapping": decisions,
         "contract_unresolved": unresolved,
-        "validation": {"note": "the edit path verifies via change_records and pixel comparison; "
-                               "the V01-V14 suite applies to generated figures"},
+        "validation": {"note": "the edit path verifies through change_records, geometry sync and "
+                               "pixel comparison; it does not run the V01-V18 generation check "
+                               "suite, and reports only the checks it actually ran"},
     }
+    result["contract_conflicts"] = hoist_contract(result, contract_raw, outputs)
+    sync_status_fields(result, status)
     core.save_json(os.path.join(out_dir, "result.json"), result)
     return result
 
@@ -528,9 +651,10 @@ def build_result(run_inputs, graph, ecc, validation, artifacts, change_records_p
                     "this result follows the case contract as found at run time",
         },
     }
-    # echo short aliases so a consumer reading a flat contract still finds them
-    for key in ("status", "summary", "sources", "uncertainty", "change_records", "case_id"):
-        result.setdefault(key, result.get(key))
+    # contract fields land at the paths the contract names (root or nested);
+    # outputs/contract_values remain as supplemental records
+    result["contract_conflicts"] = hoist_contract(result, contract_raw, outputs)
+    sync_status_fields(result, status)
     return result
 
 

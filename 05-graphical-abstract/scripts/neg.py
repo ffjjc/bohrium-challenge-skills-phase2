@@ -570,6 +570,7 @@ def build(spec: dict, materials_doc: dict, out_dir: str):
         stats["claims"] += 1
         text = c.get("text", "")
         bound, rejected = [], []
+        pending_warns = {}
         for sid in c.get("source_ids", []):
             s = src_by_id.get(sid)
             if not s:
@@ -596,8 +597,14 @@ def build(spec: dict, materials_doc: dict, out_dir: str):
             issues, cwarns = ([], []) if _ablate("neg") else claim_source_issues(
                 text, ctx, s.get("excerpt", ""), entities, _mat_text(mat))
             for cw in cwarns:
-                warnings.append({"type": cw["type"], "claim": c["id"], "source": sid,
-                                 "value": cw.get("value")})
+                if cw["type"] == "number_outside_cited_passage":
+                    # a claim may cite several passages (e.g. current in the results
+                    # section, onset potential in the abstract): the number only has to
+                    # be in the passage of *one* cited source, so judge after the loop
+                    pending_warns.setdefault(cw.get("value"), []).append(sid)
+                else:
+                    warnings.append({"type": cw["type"], "claim": c["id"], "source": sid,
+                                     "value": cw.get("value")})
             if issues:
                 rejected.append({"source": sid, "reason": "claim_does_not_match_source",
                                  "issues": issues})
@@ -608,6 +615,18 @@ def build(spec: dict, materials_doc: dict, out_dir: str):
                 continue
             bound.append({"source": sid, "relevance": round(rel, 3), "shared_tokens": shared,
                           "consistency": "checked" if not _ablate("neg") else "ablated"})
+        # a number outside one cited passage is only a warning when no other bound
+        # source of the same claim states it
+        for val, sids in pending_warns.items():
+            covered = False
+            for b in bound:
+                ex = (src_by_id.get(b["source"]) or {}).get("excerpt", "")
+                if any(_num_equal(h["value"], float(val)) for h in number_units(ex)):
+                    covered = True
+                    break
+            if not covered:
+                warnings.append({"type": "number_outside_cited_passage", "claim": c["id"],
+                                 "sources": sids, "value": val})
         status = "supported" if bound else "unsupported"
         if not bound and _ablate("neg"):
             status = "supported"
