@@ -1,0 +1,20 @@
+{
+  "case_id": "SYN-A-001",
+  "task": "Produce a single-page graphical abstract for the attached study. It must state the research question, the fabrication method, the mechanism, and the key separation/photo-degradation results, and it must carry the conditions the conclusion depends on. Deliver an editable SVG plus PNG and PDF exports.",
+  "materials": [
+    { "name": "study.md", "path": "study.md", "type": "text/markdown" },
+    { "name": "flux.csv", "path": "flux.csv", "type": "text/csv" }
+  ],
+  "canvas": { "width": 1200, "height": 750, "units": "px" },
+  "output_contract": {
+    "case_id": "case identifier string",
+    "figure_svg": "figure.svg",
+    "figure_png": "figure.png",
+    "print_pdf": "figure_print.pdf",
+    "status": "one of: completed, partial, failed",
+    "summary": "one sentence summary of the figure",
+    "sources": "list of file:locator entries backing the drawn elements",
+    "uncertainty": "list of unresolved or unverified items",
+    "change_records": "required only when an existing figure is edited"
+  }
+}

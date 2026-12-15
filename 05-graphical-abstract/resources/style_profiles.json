@@ -1,0 +1,88 @@
+{
+  "schema": "scigraph.style_profiles/1",
+  "note": "Single tuning surface for colour, type scale and hard legibility limits. Scripts read this file with in-code defaults as fallback, so a missing or malformed file degrades to the documented defaults instead of failing.",
+  "active": "journal_light",
+  "profiles": {
+    "journal_light": {
+      "description": "White background, navy/blue accent, one warm accent for contrast; safe for print and for colour-vision deficiency because grouping never relies on hue alone.",
+      "palette": {
+        "ink": "#0F172A",
+        "ink2": "#334155",
+        "muted": "#64748B",
+        "line": "#CBD5E1",
+        "bg": "#FFFFFF",
+        "panel": "#FFFFFF",
+        "panel_soft": "#FCFDFF",
+        "panel_line": "#E2E8F0",
+        "accent": "#1D4ED8",
+        "accent2": "#B91C1C",
+        "accent3": "#047857",
+        "node": "#FFFFFF",
+        "node_line": "#CBD5E1",
+        "node_fill_soft": "#F8FAFC",
+        "membrane": "#DBEAFE",
+        "membrane_line": "#2563EB",
+        "nucleus": "#93C5FD",
+        "molecule": "#FDE68A",
+        "molecule_line": "#B45309",
+        "particle": "#E5E7EB",
+        "device": "#E0E7FF",
+        "device_line": "#4338CA",
+        "chart1": "#1D4ED8",
+        "chart2": "#B91C1C",
+        "chart3": "#047857",
+        "grid": "#EEF2F7"
+      },
+      "type_scale": {
+        "title": 20.0,
+        "takeaway": 11.2,
+        "panel_title": 11.6,
+        "node_label": 9.0,
+        "note": 10.2,
+        "note_min": 8.4,
+        "relation_label": 8.2,
+        "tick": 8.2,
+        "footer": 8.8
+      },
+      "rules": {
+        "min_text_size": 8.0,
+        "min_contrast": 4.5,
+        "max_note_lines": 4,
+        "max_entities_per_panel": 4,
+        "max_bars_per_chart": 8
+      }
+    },
+    "conference_dark_accent": {
+      "description": "Higher-contrast variant for projector viewing; identical geometry, darker accents.",
+      "palette": {
+        "ink": "#000000",
+        "ink2": "#1F2937",
+        "muted": "#4B5563",
+        "accent": "#1E3A8A",
+        "accent2": "#7F1D1D",
+        "accent3": "#064E3B",
+        "chart1": "#1E3A8A",
+        "chart2": "#7F1D1D",
+        "chart3": "#064E3B"
+      },
+      "type_scale": {
+        "title": 21.0,
+        "takeaway": 11.6,
+        "panel_title": 12.0,
+        "node_label": 9.4,
+        "note": 10.6,
+        "note_min": 8.6,
+        "relation_label": 8.4,
+        "tick": 8.4,
+        "footer": 9.0
+      },
+      "rules": {
+        "min_text_size": 8.0,
+        "min_contrast": 4.5,
+        "max_note_lines": 4,
+        "max_entities_per_panel": 4,
+        "max_bars_per_chart": 8
+      }
+    }
+  }
+}
