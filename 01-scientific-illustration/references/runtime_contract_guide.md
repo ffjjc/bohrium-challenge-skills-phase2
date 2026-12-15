@@ -100,11 +100,22 @@ Status semantics:
 | text files | ≤ 50, ≤ 500 KB each, ≤ 2 MB total | 11 outputs, largest well under 500 KB |
 | symlinks | none | all paths are regular files |
 
-## 6. Portability rules
+## 6. Portability and path rules
 
 - Every path in `result.json` is relative to the output directory.
-- No absolute path, hostname or user name appears in the deliverables; the environment
-  block records capabilities, not identity.
+- `prepare` (1.3.0) is the recommended first call: it runs the same intake and writes
+  `brief.md`, `task_brief.json` and `spec.skeleton.json`; candidates are unverified and
+  must be checked against the quoted `EVD-####` ids before building.
+- Material discovery, CSV dataset paths and output references must resolve inside the
+  authorised input (`/input`) and output (`/app/output`) directories. `../`, absolute
+  escapes, symlinks and junctions are rejected; rejected `case.json` references are
+  listed in `digest.json.warnings`, rejected dataset specs degrade the run to `partial`.
+- Status is reconciled after writing: the CLI summary, `result.json`, `run_report.json`
+  and exit code all report the post-contract, post-write status. Imported
+  `output_contract` objects are projected recursively (nested objects/arrays,
+  `additionalProperties: false`, local `$ref`, `allOf`); `jsonschema` validates when installed.
+- No absolute personal path, hostname or user name appears in the deliverables; absolute
+  paths in the `environment` block describe the runtime that produced the file.
 - Rendering degrades through a documented chain (cairosvg → browser → Pillow for PNG;
   internal vector writer → browser print → cairosvg for PDF) and reports which backend
   was used and why the others were rejected.

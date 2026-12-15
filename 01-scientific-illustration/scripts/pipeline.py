@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """SciDiagram command line entry point.
 
     python pipeline.py doctor  --out /app/work
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -32,7 +33,7 @@ from scidiagram import svgimport, svgout, util, safety, validate as validate_mod
 from scidiagram.textmetrics import FontBook  # noqa: E402
 
 RESOURCES = HERE.parent / "resources"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 
 # --------------------------------------------------------------------------- #
@@ -156,22 +157,185 @@ def artifact(path, out_dir, fmt, role, **extra):
 
 
 DEGRADING_CODES = {"SV014"}
+ARTIFACT_MAGIC = {"png": b"\x89PNG\r\n\x1a\n", "pdf": b"%PDF", "svg": b"<svg"}
 
 
-def status_from(validation, exports, has_svg):
-    p0 = (validation or {}).get("counts", {}).get("P0", 0)
+def file_artifact_ok(path, fmt):
+    """Check that a declared output really exists, is non-empty and is the format it claims."""
+    p = Path(path)
+    if not p.is_file():
+        return False, "missing"
+    try:
+        size = p.stat().st_size
+    except OSError:
+        return False, "unreadable"
+    if size <= 0:
+        return False, "empty file"
+    fmt = (fmt or "").lower()
+    magic = ARTIFACT_MAGIC.get(fmt)
+    if magic:
+        try:
+            with open(p, "rb") as fh:
+                head = fh.read(4096)
+        except OSError:
+            return False, "unreadable"
+        if fmt == "svg":
+            if magic not in head.lower() and b"<svg" not in head.lower():
+                return False, "not valid SVG"
+        elif magic not in head:
+            return False, "not valid %s file" % fmt.upper()
+    return True, size
+
+
+def required_formats(ir, skip_render=False):
+    """Declared export set.  A run that explicitly asks for SVG only is not required to ship previews."""
+    if skip_render:
+        return ["svg"]
+    fmts = list(((ir or {}).get("export_profile") or {}).get("formats") or ["svg", "png", "pdf"])
+    out = ["svg"] if "svg" in fmts or not fmts else []
+    out += [f for f in fmts if f != "svg"]
+    return out or ["svg"]
+
+
+def status_from(validation, exports, has_svg, required=None, out_dir=None, name="figure"):
+    """Status from validation, export results and the files that actually exist on disk."""
+    required = list(required or ["svg", "png", "pdf"])
+    if "svg" not in required:
+        required = ["svg"] + required
     if not has_svg:
         return "failed", "No editable SVG source was produced."
+    p0 = (validation or {}).get("counts", {}).get("P0", 0)
     if p0:
         first = next((f for f in validation["findings"] if f["severity"] == "P0"), None)
         return "partial", "P0 findings remain: %s" % (first["message"] if first else "-")
-    failed = [k for k, v in (exports or {}).items() if not v.get("ok") and k != "svg"]
-    if failed:
-        return "partial", "Exports failed: %s" % ", ".join(failed)
+    problems = []
+    for fmt in required:
+        rec = (exports or {}).get(fmt)
+        if rec is not None and not rec.get("ok"):
+            problems.append("%s export failed (%s)" % (fmt, rec.get("error") or "backend error"))
+            continue
+        if out_dir is not None:
+            ok, info = file_artifact_ok(Path(out_dir) / ("%s.%s" % (name, fmt)), fmt)
+            if not ok:
+                problems.append("%s artifact %s." % (fmt, info))
+    if problems:
+        return "partial", "Required artifact(s) unusable: %s" % "; ".join(problems)
     degraded = [f for f in (validation or {}).get("findings", []) if f["code"] in DEGRADING_CODES]
     if degraded:
         return "partial", degraded[0]["message"]
-    return "success", "Editable SVG, rendered previews and source mappings produced."
+    return "success", "Editable SVG, rendered previews and source mappings produced (%s)." % ", ".join(required)
+
+
+def build_coverage(ir, svg_text, validation, digest=None):
+    """source_claim -> spec -> IR -> SVG element id -> validation findings."""
+    from lxml import etree
+    known_ev = {e["id"] for e in (digest or {}).get("evidence", [])}
+    ent_svg, rel_svg = {}, {}
+    try:
+        root = etree.fromstring(svg_text.encode("utf-8"))
+        for el in root.iter():
+            if not isinstance(el.tag, str):
+                continue
+            eid = el.get("data-entity-id")
+            if eid and eid not in ent_svg:
+                ent_svg[eid] = el.get("id") or eid
+            rid = el.get("data-relation-id") or el.get("data-rel-id")
+            if rid and rid not in rel_svg:
+                rel_svg[rid] = el.get("id") or rid
+        for el in root.iter():
+            if not isinstance(el.tag, str):
+                continue
+            gid = el.get("id") or ""
+            if gid.startswith("ent-") and el.get("data-entity-id") and el.get("data-entity-id") not in ent_svg:
+                ent_svg[el.get("data-entity-id")] = gid
+            rid = el.get("data-relation-id") or el.get("data-rel-id")
+            if gid.startswith("rel-") and rid and rid not in rel_svg:
+                rel_svg[rid] = gid
+    except Exception:
+        pass
+    findings = (validation or {}).get("findings") or []
+
+    def codes_for(*ids):
+        ids_set = {i for i in ids if i}
+        out = []
+        for f in findings:
+            refs = f.get("refs") or []
+            if any(r in ids_set for r in refs):
+                out.append(f.get("code"))
+        return sorted(set(out))
+
+    claims = []
+    for i, e in enumerate(ir.get("entities", [])):
+        ev = list(e.get("evidence") or [])
+        claims.append({
+            "kind": "entity", "spec_index": i, "ir_id": e.get("id"), "label": e.get("label"),
+            "category": e.get("category"), "evidence": ev,
+            "evidence_known": all(x in known_ev for x in ev) if known_ev else None,
+            "svg_element": ent_svg.get(e.get("id")),
+            "validation_codes": codes_for(e.get("id"), e.get("label")),
+        })
+    for i, r in enumerate(ir.get("relations", [])):
+        ev = list(r.get("evidence") or [])
+        claims.append({
+            "kind": "relation", "spec_index": i, "ir_id": r.get("id"), "type": r.get("type"),
+            "source": r.get("source"), "target": r.get("target"), "label": r.get("label"),
+            "evidence": ev,
+            "evidence_known": all(x in known_ev for x in ev) if known_ev else None,
+            "svg_element": rel_svg.get(r.get("id")),
+            "validation_codes": codes_for(r.get("id"), r.get("source"), r.get("target")),
+        })
+    cov = {"schema": "scidiagram-coverage-matrix/v1", "claims": claims,
+           "summary": {
+               "claims": len(claims),
+               "with_evidence": sum(1 for c in claims if c["evidence"]),
+               "with_known_evidence": sum(1 for c in claims if c["evidence"] and c["evidence_known"]),
+               "bound_to_svg": sum(1 for c in claims if c["svg_element"]),
+               "with_validation_notes": sum(1 for c in claims if c["validation_codes"]),
+           }}
+    return cov
+
+
+def finalize_result(out, case, result, log=None):
+    """Write result.json, verify what is on disk and keep status/reason identical everywhere.
+
+    The status that ends up in result.json / run_report.json / the CLI summary is the
+    status after contract validation and after re-reading the written file.
+    """
+    contract.write_result(result, out)
+    check = contract.finalize(out, case.get("contract"), result.get("status"))
+    disk_path = Path(out) / "result.json"
+    disk = None
+    try:
+        disk = json.loads(disk_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        check = dict(check or {})
+        check["ok"] = False
+        check.setdefault("errors", []).append({"path": "", "message": "result.json unreadable after write: %s" % exc})
+    if isinstance(disk, dict) and disk.get("status") in ("partial", "failed", "insufficient_material"):
+        if result.get("status") == "success":
+            # build_result may already have downgraded the status; make sure the reason is kept
+            if not result.get("status_reason"):
+                result["status_reason"] = disk.get("status_reason")
+            result["status"] = disk["status"]
+    if check is not None and not check.get("ok") and result.get("status") == "success":
+        err = ((check.get("errors") or [{}])[0].get("message")) or "unknown"
+        result["status"] = "partial"
+        result["status_reason"] = ((result.get("status_reason") + " | ") if result.get("status_reason") else "") + \
+            "result.json post-write verification failed: %s" % err
+    if (check is not None and not check.get("ok")) or (isinstance(disk, dict) and disk.get("status") != result.get("status")):
+        contract.write_result(result, out)
+        check = contract.finalize(out, case.get("contract"), result.get("status"))
+        try:
+            disk = json.loads(disk_path.read_text(encoding="utf-8"))
+        except Exception:
+            disk = disk if isinstance(disk, dict) else {}
+        if isinstance(disk, dict) and disk.get("status"):
+            result["status"] = disk["status"]
+        if isinstance(disk, dict) and disk.get("status_reason"):
+            result["status_reason"] = disk["status_reason"]
+    if log is not None and check is not None and not check.get("ok"):
+        log.event("contract", "result.json failed re-validation: %s" % check.get("errors"), severity="warn")
+    return result.get("status"), result.get("status_reason"), check
 
 
 # --------------------------------------------------------------------------- #
@@ -184,7 +348,7 @@ def run_build(args):
     input_dir = _choose_dir(args.input, ["/input", "./input"], create=False)
     work = _choose_dir(args.work, ["/app/work", "./work"])
     out = _choose_dir(args.out, ["/app/output", "./output"])
-    log = util.RunLog(work / "logs" / ("build-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")))
+    log = util.RunLog(work / "logs" / ("build-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")), echo=not getattr(args, "json", False))
     fonts = FontBook()
 
     case = contract.load_case(input_dir, log)
@@ -288,6 +452,12 @@ def run_build(args):
 
     util.write_json(out / "validation.json", validation)
     validate_mod.write_report(validation, out / "validation.json")
+    try:
+        coverage = build_coverage(ir, svg_path.read_text(encoding="utf-8", errors="replace"), validation, digest)
+        util.write_json(out / "coverage.json", coverage)
+    except Exception as exc:  # coverage must never break a build
+        coverage = {"claims": [], "summary": {}, "error": str(exc)}
+        log.event("coverage", "coverage matrix skipped: %s" % exc, severity="warn")
     log.event("validate", "validation complete", p0=validation["counts"]["P0"],
               p1=validation["counts"]["P1"], p2=validation["counts"]["P2"])
 
@@ -307,7 +477,9 @@ def run_build(args):
     if args.skip_render:
         artifacts.append({"id": "render", "role": "render skipped by request", "path": None, "format": None})
 
-    status, reason = status_from(validation, exports, svg_path.exists())
+    req_formats = required_formats(ir, skip_render=args.skip_render)
+    status, reason = status_from(validation, exports, svg_path.exists(), required=req_formats,
+                                 out_dir=out, name=name)
     summary = ("%s: %d entities, %d relations, %d groups, %d dataset(s); %d evidence citation(s)."
                % (ir.get("title") or "Diagram", len(ir["entities"]), len(ir["relations"]),
                   len(ir["groups"]), len(ir["datasets"]),
@@ -328,17 +500,17 @@ def run_build(args):
                           "scale": scene.get("scale", 1.0), "repair": repair},
                "spec": {"path": util.rel_posix(args.spec, out) if Path(args.spec).exists() else str(args.spec),
                         "sha256": util.sha256_file(args.spec) if Path(args.spec).exists() else None},
+               "required_artifacts": req_formats,
+               "artifact_check": {f: file_artifact_ok(out / ("%s.%s" % (name, f)), f)[0] for f in req_formats},
+               "coverage": {"file": "coverage.json", "summary": (coverage or {}).get("summary", {})},
                "ablation": ablate,
                "fidelity": render.fidelity_report(png_res, pdf_res),
                "semantic_review": (validation or {}).get("semantic_review"),
                "timing": {"seconds": round(time.perf_counter() - t_start, 2)}})
-    contract.write_result(result, out)
-    file_check = contract.finalize(out, case.get("contract"), result.get("status"))
-    if not file_check.get("ok"):
-        log.event("contract", "result.json failed re-validation: %s" % file_check.get("errors"),
-                  severity="warn")
+    status, reason, file_check = finalize_result(out, case, result, log)
     log.event("build", "done", status=status, seconds=round(time.perf_counter() - t_start, 2))
-    payload = {"status": status, "out": str(out), "svg": str(svg_path), "validation": validation["counts"],
+    payload = {"status": status, "status_reason": reason, "out": str(out), "svg": str(svg_path),
+               "validation": validation["counts"], "required_artifacts": req_formats,
                "png": bool(png_res and png_res.get("ok")), "pdf": bool(pdf_res and pdf_res.get("ok")),
                "repair": repair, "ablation": ablate, "seconds": round(time.perf_counter() - t_start, 2)}
     _json_out(args, payload)
@@ -374,7 +546,7 @@ def run_edit(args):
     input_dir = _choose_dir(args.input, ["/input", "./input"], create=False)
     work = _choose_dir(args.work, ["/app/work", "./work"])
     out = _choose_dir(args.out, ["/app/output", "./output"])
-    log = util.RunLog(work / "logs" / ("edit-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")))
+    log = util.RunLog(work / "logs" / ("edit-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")), echo=not getattr(args, "json", False))
     fonts = FontBook()
     case = contract.load_case(input_dir, log)
     digest = ensure_digest(input_dir, work, case, log)
@@ -570,7 +742,9 @@ def run_edit(args):
     if before_png.exists():
         artifacts.append(artifact(before_png, out, "png", "original preview (before edit)"))
 
-    status, reason = status_from(validation, exports, True)
+    req_formats = ["svg"] + [f for f in ((final_ir or {}).get("export_profile", {}).get("formats") or ["png", "pdf"])
+                             if f != "svg"]
+    status, reason = status_from(validation, exports, True, required=req_formats, out_dir=out, name=name)
     failed_ops = [r for r in records if r.get("status") == "error"]
     if failed_ops:
         status = "partial" if status == "success" else status
@@ -610,20 +784,246 @@ def run_edit(args):
         summary="Edited %s in %s mode: %d operation(s), %d element(s) changed, %.1f%% of elements unchanged."
                 % (name, mode, len(records), len(diff["changed"]), diff["unchanged_ratio"] * 100),
         extra=extra, out_dir=out)
-    contract.write_result(result, out)
-    file_check = contract.finalize(out, case.get("contract"), result.get("status"))
-    if not file_check.get("ok"):
-        log.event("contract", "result.json failed re-validation: %s" % file_check.get("errors"),
-                  severity="warn")
+    status, reason, file_check = finalize_result(out, case, result, log)
     log.event("edit", "done", status=status, unchanged=diff["unchanged_ratio"],
               unexpected=len(diff["unexpected_changes"]))
-    _json_out(args, {"status": status, "diff": {k: diff[k] for k in ("added", "removed", "unchanged_ratio", "unexpected_changes")},
+    _json_out(args, {"status": status, "status_reason": reason,
+                     "diff": {k: diff[k] for k in ("added", "removed", "unchanged_ratio", "unexpected_changes")},
                      "operations": len(records)})
     if not args.json:
         print("\nedited %s (%s)\n  operations: %d\n  unchanged elements: %.1f%%\n  unexpected changes: %d\n  status: %s"
               % (name, mode, len(records), diff["unchanged_ratio"] * 100,
                  len(diff["unexpected_changes"]), status))
     return 0 if status != "failed" else 1
+
+
+# --------------------------------------------------------------------------- #
+# prepare: task understanding brief and a spec skeleton to verify and fill
+# --------------------------------------------------------------------------- #
+
+CUE_PATTERNS = [
+    ("inhibition", r"\b(inhibit\w*|suppress\w*|repress\w*|downregulat\w*|blocks?|blocked|antagoniz\w*|prevents?)\b",
+     r"(抑制|阻断|下调|削弱|拮抗)"),
+    ("activation", r"\b(activat\w*|promot\w*|induc\w*|enhanc\w*|stimulat\w*|upregulat\w*|triggers?|drives?)\b",
+     r"(激活|促进|增强|上调|诱导)"),
+    ("modification", r"\b(phosphorylat\w*|ubiquitinat\w*|methylat\w*|acetylat\w*|cleav\w*|proteoly\w*)",
+     r"(磷酸化|泛素化|甲基化|乙酰化|切割)"),
+    ("binding", r"\b(binds?|bound|interacts?\s+with|complex\s+with|associates?\s+with|recruits?)\b",
+     r"(结合|相互作用|形成复合物|招募)"),
+    ("transformation", r"\b(converts?\s+(?:in)?to|transforms?\s+into|becomes?)\b", r"(转化为|转变为)"),
+    ("transport", r"\b(translocat\w*|transports?|imports?|exports?|releases?|secretes?)\b",
+     r"(转运|易位|释放|分泌)"),
+]
+STOP_ENTITY = {"The", "This", "These", "Those", "In", "We", "Here", "Figure", "Fig", "Table", "However",
+               "Together", "Moreover", "Furthermore", "Both", "Each", "After", "Before", "When", "While",
+               "Although", "Because", "Thus", "Our", "Its", "Their", "A", "An", "It", "They", "DNA", "RNA"}
+
+
+def _cue_relations(quote):
+    hits = []
+    low = quote
+    for rtype, en, cn in CUE_PATTERNS:
+        m = re.search(en, low, flags=re.I) or re.search(cn, low)
+        if m:
+            hits.append((rtype, m.group(0)))
+    return hits
+
+
+def _candidate_terms(quote):
+    terms = re.findall(r"\b[A-Z][A-Za-z0-9]*(?:[\-/][A-Za-z0-9]+)*[a-z0-9]\b|\b[A-Z]{2,}[0-9]*\b", quote)
+    out = []
+    for t in terms:
+        if len(t) < 2 or t in STOP_ENTITY:
+            continue
+        if t.lower() in {"figure", "table", "the", "and", "with", "from", "that", "this", "were", "was"}:
+            continue
+        out.append(t)
+    return out
+
+
+def build_task_brief(case, digest, work, input_dir=None):
+    """Heuristic reading aid assembled ONLY from the real case files and materials.
+
+    Everything extracted here is a candidate that must be confirmed against the quoted
+    evidence; nothing is written into result.json from this brief.
+    """
+    task_md = case.get("task_md") or ""
+    low_task = task_md.lower()
+    materials_ = digest.get("materials", [])
+    evidence = digest.get("evidence", [])
+    tables = [m for m in materials_ if m.get("kind") == "table" or m.get("ext") in (".csv", ".tsv")]
+    svgs = [m for m in materials_ if m.get("ext") == ".svg"]
+    if svgs or (any(k in low_task for k in ("edit ", "rename", "modify", "existing svg", "修改", "重命名")) and "svg" in low_task):
+        mode = "edit"
+    elif tables and not [m for m in materials_ if m.get("kind") in ("pdf", "text") and m.get("ext") in (".md", ".txt", ".pdf")]:
+        mode = "chart"
+    else:
+        mode = "generate"
+    task_type = "edit_dom" if mode == "edit" else ("chart" if mode == "chart" else "generate")
+    for want in ("editable_relationship_schematic", "editable_schematic", "chart_from_data", "edit_existing_svg"):
+        if want in low_task:
+            task_type = want
+            break
+    # required artifacts: explicit task words or formats in the contract, else the default triple
+    req = ["figure.svg"]
+    wants_png = any(k in low_task for k in ("png", "preview", "预览")) or True
+    wants_pdf = any(k in low_task for k in ("pdf", "preview", "预览")) or True
+    contract = case.get("contract") or {}
+    field_names = [f["name"] for f in contract.get("fields", [])]
+    if wants_png:
+        req.append("figure.png")
+    if wants_pdf:
+        req.append("figure.pdf")
+    entities, rels, ent_counts, ent_ev = [], [], {}, {}
+    terms_by_ev = []
+    for e in evidence:
+        q = (e.get("quote") or "").strip()
+        if not q:
+            continue
+        terms = _candidate_terms(q)
+        terms_by_ev.append((e.get("id"), q, terms, _cue_relations(q)))
+        for t in terms:
+            ent_counts[t] = ent_counts.get(t, 0) + 1
+            ent_ev.setdefault(t, [])
+            if e.get("id") and e["id"] not in ent_ev[t] and len(ent_ev[t]) < 6:
+                ent_ev[t].append(e["id"])
+    ranked = sorted(ent_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:24]
+    for i, (t, n) in enumerate(ranked, 1):
+        entities.append({"id": "cand%02d" % i, "label": t, "category": "protein",
+                         "evidence": ent_ev.get(t, []), "mentions": n,
+                         "note": "candidate term; confirm the entity type from the source"})
+    rel_i = 0
+    for evid, q, terms, cues in terms_by_ev:
+        if len(cues) != 1 or len(terms) < 2:
+            continue
+        rtype, cue = cues[0]
+        # order entities by position in the sentence: the earlier term is the source
+        pos = sorted(((q.find(t), t) for t in dict.fromkeys(terms) if t in q), key=lambda x: x[0])
+        if len(pos) < 2:
+            continue
+        src, tgt = pos[0][1], pos[-1][1]
+        rel_i += 1
+        rels.append({"source_term": src, "target_term": tgt, "type": rtype, "cue": cue,
+                     "evidence": [evid] if evid else [],
+                     "note": "candidate only: verify direction/polarity against the quoted sentence"})
+    tables_out = []
+    for m in tables:
+        cols = m.get("columns") or []
+        tables_out.append({
+            "material_id": m.get("id"), "name": m.get("name"), "columns": cols,
+            "n_rows": m.get("n_rows"),
+            "units": {c: materials.split_header_unit(c)[1] for c in cols if materials.split_header_unit(c)[1]},
+            "candidate_category_column": cols[0] if cols else None,
+            "candidate_value_columns": cols[1:] if len(cols) > 1 else [],
+            "note": "check units, error columns and polarity before building a chart",
+        })
+    uncertainties = list(digest.get("warnings", []))
+    if not contract:
+        uncertainties.append("No output_contract found at run time; the fallback semantic result will be used.")
+    if not evidence:
+        uncertainties.append("No evidence id could be extracted from the materials.")
+    constraints = case.get("constraints") or {}
+    brief = {
+        "schema": "scidiagram-task-brief/v1",
+        "case_id": case.get("case_id"),
+        "task_type": task_type,
+        "mode": mode,
+        "materials": [{"id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"),
+                       "read_ok": m.get("read_ok"), "sha256": m.get("sha256")} for m in materials_],
+        "required_artifacts": req,
+        "canvas_constraints": constraints.get("canvas") or constraints.get("canvas_constraints") or {},
+        "constraints_raw": constraints,
+        "output_contract": {"present": bool(contract), "source": case.get("contract_source"),
+                            "fields": field_names,
+                            "required": [f["name"] for f in contract.get("fields", []) if f.get("required", True)]},
+        "fonts_and_export": {"default_preset": "double_column", "default_dpi": 600,
+                             "formats": ["svg", "png", "pdf"], "font_policy": "use installed fonts; CJK auto-detected"},
+        "candidate_entities": entities,
+        "candidate_relations": rels,
+        "tables": tables_out,
+        "evidence_candidates": [{"id": e.get("id"), "kind": e.get("kind"), "locator": e.get("locator"),
+                                 "quote": (e.get("quote") or "")[:240]} for e in evidence[:40]],
+        "evidence_count": len(evidence),
+        "uncertainties": uncertainties,
+        "instructions": [
+            "1. Read task_brief.json / brief.md; every candidate is unverified until checked against its quote.",
+            "2. Copy spec.skeleton.json to spec.json in the work directory and keep/edit/drop entities and relations.",
+            "3. Every scientific claim in the spec must cite an EVD id from digest.json; never invent ids.",
+            "4. Run: python pipeline.py build --input <input> --work <work> --spec <work>/spec.json --out <output>",
+            "5. If the result is partial, read result.json status_reason and validation.json; fix at most 1-2 rounds.",
+            "6. For an existing SVG, use: python pipeline.py edit ... --mode dom --ops ops.json and check edit_log.json.",
+        ],
+    }
+    util.write_json(Path(work) / "task_brief.json", brief)
+    md = ["# Task brief (candidates to verify)", ""]
+    md.append("- case_id: `%s` · mode: `%s` · task_type: `%s`" % (brief["case_id"], mode, task_type))
+    md.append("- materials: %s" % ", ".join("%s (%s)" % (m["name"], m["kind"]) for m in brief["materials"]))
+    md.append("- required artifacts: %s" % ", ".join(req))
+    md.append("- output_contract: %s" % ("present: " + ", ".join(field_names) if contract else "not provided"))
+    md.append("- evidence ids: %d · candidate entities: %d · candidate relations: %d"
+              % (len(evidence), len(entities), len(rels)))
+    md += ["", "## Candidate entities (verify category and existence)", ""]
+    for en in entities[:24]:
+        md.append("- `%s` %s — mentions %d, evidence %s" % (en["id"], en["label"], en["mentions"], ", ".join(en["evidence"][:3])))
+    md += ["", "## Candidate relations (verify direction, polarity and predicate)", ""]
+    for r in rels[:30]:
+        md.append("- %s —[%s: %s]→ %s · evidence %s" % (r["source_term"], r["type"], r["cue"], r["target_term"],
+                                                       ", ".join(r["evidence"])))
+    if tables_out:
+        md += ["", "## Tables", ""]
+        for t in tables_out:
+            md.append("- `%s` columns: %s · rows: %s" % (t["name"], ", ".join(t["columns"]), t["n_rows"]))
+    if uncertainties:
+        md += ["", "## Uncertainties / warnings", ""] + ["- " + u for u in uncertainties]
+    md += ["", "## Next steps", ""] + ["%s" % s for s in brief["instructions"]]
+    util.write_text(Path(work) / "brief.md", "\n".join(md) + "\n")
+    skeleton = {
+        "title": (brief["tables"][0]["name"] if tables_out else "TODO: concise scientific title"),
+        "subtitle": "",
+        "task_type": "generate",
+        "layout": {"mode": ("chart" if mode == "chart" else "layered"),
+                   "direction": ("TB" if mode == "chart" else "LR")},
+        "entities": [{"id": e["id"], "label": e["label"], "category": "protein", "evidence": e["evidence"][:2]}
+                     for e in entities[:10]],
+        "relations": [{"source": "", "target": "", "type": r["type"], "label": r["cue"],
+                       "evidence": r["evidence"]} for r in rels[:10]],
+        "data": ([{"path": t["name"], "chart": "bar", "category_column": t["candidate_category_column"],
+                    "value_columns": t["candidate_value_columns"], "evidence": []}
+                   for t in tables_out[:1]] if tables_out else []),
+        "legend": {"relations": True, "categories": True, "position": "bottom"},
+        "export": {"preset": "double_column", "dpi": 600, "formats": ["svg", "png", "pdf"]},
+        "uncertainties": [{"id": "U1", "kind": "candidate", "statement": u, "affects": [], "evidence": []}
+                          for u in uncertainties[:5]],
+        "_review": ("Skeleton generated by 'prepare'. Fill blank source/target ids, confirm categories, "
+                    "fix relation direction/polarity from the cited sentence, then save as spec.json."),
+    }
+    util.write_json(Path(work) / "spec.skeleton.json", skeleton)
+    return brief
+
+
+def run_prepare(args):
+    input_dir = _choose_dir(args.input, ["/input", "./input"], create=False)
+    work = _choose_dir(args.work, ["/app/work", "./work"])
+    log = util.RunLog(work / "logs" / ("prepare-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")), echo=not getattr(args, "json", False))
+    case = contract.load_case(input_dir, log)
+    digest = ensure_digest(input_dir, work, case, log, refresh=args.refresh)
+    brief = build_task_brief(case, digest, work, input_dir)
+    log.event("prepare", "task brief written", entities=len(brief["candidate_entities"]),
+              relations=len(brief["candidate_relations"]), mode=brief["mode"])
+    _json_out(args, {"case_id": brief["case_id"], "mode": brief["mode"], "task_type": brief["task_type"],
+                     "materials": len(brief["materials"]), "evidence": brief["evidence_count"],
+                     "candidate_entities": len(brief["candidate_entities"]),
+                     "candidate_relations": len(brief["candidate_relations"]),
+                     "required_artifacts": brief["required_artifacts"],
+                     "contract": brief["output_contract"]["present"],
+                     "brief": str(work / "brief.md"), "skeleton": str(work / "spec.skeleton.json")})
+    if not args.json:
+        print("prepare complete: %d material(s), %d evidence id(s), %d candidate entities, %d candidate relations"
+              % (len(brief["materials"]), brief["evidence_count"],
+                 len(brief["candidate_entities"]), len(brief["candidate_relations"])))
+        print("read: %s" % (work / "brief.md"))
+        print("fill: %s -> spec.json" % (work / "spec.skeleton.json"))
+    return 0
 
 
 # --------------------------------------------------------------------------- #
@@ -634,7 +1034,7 @@ def run_edit(args):
 def run_intake(args):
     input_dir = _choose_dir(args.input, ["/input", "./input"], create=False)
     work = _choose_dir(args.work, ["/app/work", "./work"])
-    log = util.RunLog(work / "logs" / ("intake-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")))
+    log = util.RunLog(work / "logs" / ("intake-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S")), echo=not getattr(args, "json", False))
     case = contract.load_case(input_dir, log)
     digest = ensure_digest(input_dir, work, case, log, refresh=args.refresh)
     write_brief(case, digest, work)
@@ -752,6 +1152,11 @@ def main(argv=None):
     i.add_argument("--refresh", action="store_true")
     i.add_argument("--render-pages", default=None, help="comma-separated PDF pages to rasterise for inspection")
     i.set_defaults(func=run_intake)
+
+    pr = sub.add_parser("prepare", help="intake + candidate task brief and spec skeleton to verify")
+    common(pr)
+    pr.add_argument("--refresh", action="store_true")
+    pr.set_defaults(func=run_prepare)
 
     b = sub.add_parser("build", help="build a figure from an authoring spec")
     common(b)

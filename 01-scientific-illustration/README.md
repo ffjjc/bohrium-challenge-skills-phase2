@@ -1,4 +1,4 @@
-# SciDiagram
+# SciDiagram 1.3.0
 
 Evidence-grounded scientific illustration: read the supplied material, model the
 claims, draw a real vector figure, check it, and edit it without disturbing what was
@@ -31,20 +31,40 @@ verification; PyMuPDF and pypdf are the fallbacks.
 
 ```bash
 python scripts/pipeline.py doctor
-python scripts/pipeline.py intake --input ./case --work ./work
-python scripts/pipeline.py build  --input ./case --work ./work --out ./out --spec spec.json
-python scripts/pipeline.py edit   --input ./case --work ./work --out ./out --ops ops.json --ir ./out/ir.json
-python scripts/pipeline.py demo   --out ./demo-out     # bundled synthetic example
+python scripts/pipeline.py prepare --input ./case --work ./work   # brief.md + spec.skeleton.json
+python scripts/pipeline.py intake  --input ./case --work ./work   # digest only (optional after prepare)
+python scripts/pipeline.py build   --input ./case --work ./work --out ./out --spec spec.json
+python scripts/pipeline.py edit    --input ./case --work ./work --out ./out --ops ops.json --ir ./out/ir.json
+python scripts/pipeline.py demo    --out ./demo-out     # bundled synthetic example
 ```
 
 In the official runtime the same commands run against `/input`, `/app/work` and
 `/app/output`; `result.json` is written to the output directory.
 
+## Version 1.3.0 changes
+
+- `status_from` verifies the declared export set against what exists on disk (missing,
+  empty or corrupt SVG/PNG/PDF → `partial`); CLI summary, `result.json`, `run_report.json`
+  and exit code are reconciled after re-reading the written result. An explicit request
+  for SVG only (`--formats svg`, `--skip-render`) may still succeed without previews.
+- Output contracts are projected recursively: nested objects and object arrays keep only
+  declared properties (including `additionalProperties: false` item schemas), `$ref` to
+  `#/$defs/...` and `allOf` are resolved, `jsonschema` validates when installed, and
+  unfillable required fields are reported rather than invented.
+- Input/output path safety: discovered materials, CSV datasets and referenced artefacts
+  must resolve inside the authorised input/output directory; traversal, absolute escapes,
+  symlinks and junctions are rejected (recorded in `digest.json.warnings` / `result.json`).
+- New `prepare` command writes a candidate task brief and spec skeleton from the real
+  case and materials; candidates stay explicitly marked as unverified.
+- `coverage.json` maps every entity and relation from source claim to IR and SVG element id.
+- Over-long scientific identifiers wrap at `-`, `/`, dashes or punctuation before a
+  character break.
+
 ## Repository layout
 
 ```
 SKILL.md                 agent-facing contract and workflow
-scripts/pipeline.py      CLI: doctor | intake | build | edit | validate | demo
+scripts/pipeline.py      CLI: doctor | intake | prepare | build | edit | validate | demo
 scripts/scidiagram/      materials, ir, layout, svgout, pdfout, render,
                          validate, semantics, edit, svgimport, contract,
                          textmetrics, util

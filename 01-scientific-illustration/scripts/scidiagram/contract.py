@@ -265,34 +265,120 @@ def _slot_value(name, base, artifacts):
     return val
 
 
-def _build_value(name, spec, base, artifacts, depth=0):
+def _resolve_ref(spec, root):
+    """Resolve a local JSON pointer ($ref '#/$defs/x' or '#/definitions/x'); other refs stay as-is."""
+    if not isinstance(spec, dict):
+        return spec
+    ref = spec.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/"):
+        node = root
+        for part in ref[2:].split("/"):
+            part = part.replace("~1", "/").replace("~0", "~")
+            if isinstance(node, dict) and part in node:
+                node = node[part]
+            else:
+                return spec
+        if isinstance(node, dict):
+            merged = dict(node)
+            merged.update({k: v for k, v in spec.items() if k != "$ref"})
+            return merged
+    return spec
+
+
+def _merge_allof(spec, root):
+    """Merge simple allOf fragments (object properties / required / scalar keywords)."""
+    if not isinstance(spec, dict) or not isinstance(spec.get("allOf"), list):
+        return spec
+    out = {k: v for k, v in spec.items() if k != "allOf"}
+    props = dict(out.get("properties") or {})
+    req = list(out.get("required") or [])
+    for sub in spec["allOf"]:
+        r = _resolve_ref(sub, root)
+        if not isinstance(r, dict):
+            continue
+        props.update(r.get("properties") or {})
+        for x in r.get("required") or []:
+            if x not in req:
+                req.append(x)
+        for k in ("type", "additionalProperties", "items", "enum", "minimum", "maximum"):
+            if k in r and k not in out:
+                out[k] = r[k]
+        if isinstance(out.get("items"), dict) and isinstance(r.get("items"), dict):
+            out["items"] = _merge_allof({"allOf": [out["items"], r["items"]]}, root)
+    if props:
+        out["properties"] = props
+    if req:
+        out["required"] = req
+    return out
+
+
+def project_to_schema(value, spec, root=None, depth=0):
+    """Project a value onto what the schema declares.
+
+    Nested objects keep only declared properties when additionalProperties is false,
+    object arrays are projected item by item, and undeclared keys are dropped instead
+    of leaking into a strict contract.  Values are never invented: missing required
+    data stays missing and is reported by validation.
+    """
+    if root is None:
+        root = spec
+    if depth > 8 or not isinstance(spec, dict):
+        return value
+    spec = _merge_allof(_resolve_ref(spec, root), root)
+    if value is None or not isinstance(spec, dict):
+        return value
+    if isinstance(value, dict) and (spec.get("properties") is not None or spec.get("type") == "object"
+                                    or "additionalProperties" in spec):
+        props = spec.get("properties") or {}
+        addl = spec.get("additionalProperties")
+        out = {}
+        for k, v in value.items():
+            if k in props:
+                out[k] = project_to_schema(v, props[k], root, depth + 1)
+            elif addl is False:
+                continue
+            elif isinstance(addl, dict):
+                out[k] = project_to_schema(v, addl, root, depth + 1)
+            else:
+                out[k] = v
+        return out
+    if isinstance(value, list) and isinstance(spec.get("items"), dict):
+        return [project_to_schema(x, spec["items"], root, depth + 1) for x in value]
+    return value
+
+
+def _build_value(name, spec, base, artifacts, depth=0, root=None):
     """Build a value that fits the declared schema fragment."""
     if depth > 4:
         return None
+    if root is None:
+        root = spec
+    spec = _merge_allof(_resolve_ref(spec, root), root)
     typ = spec.get("type")
     if typ == "object" or isinstance(spec.get("properties"), dict):
         props = spec.get("properties") or {}
         out = {}
         for pname, pspec in props.items():
             pspec = pspec if isinstance(pspec, dict) else {"type": str(pspec)}
-            v = _build_value(pname, pspec, base, artifacts, depth + 1)
+            v = _build_value(pname, pspec, base, artifacts, depth + 1, root)
             if v is not None:
                 out[pname] = v
             elif pname in (spec.get("required") or []):
                 return None
         if out:
-            return out
+            return project_to_schema(out, spec, root)
         # nothing could be derived: fall back to a same-named structured value
         existing = _slot_value(name, base, artifacts)
-        return existing if isinstance(existing, dict) else None
+        return project_to_schema(existing, spec, root) if isinstance(existing, dict) else None
     if typ == "array":
         items = spec.get("items") or {}
+        items_r = _merge_allof(_resolve_ref(items, root), root) if isinstance(items, dict) else {}
         if _match_field(name, "artifacts"):
-            if isinstance(items, dict) and items.get("type") == "object":
-                return [dict(a) for a in artifacts] or None
+            if isinstance(items_r, dict) and (items_r.get("type") == "object" or "properties" in items_r):
+                return project_to_schema([dict(a) for a in artifacts], spec, root) or None
             return [a.get("path") for a in artifacts] or None
         v = _slot_value(name, base, artifacts)
-        return v if isinstance(v, list) and v else None
+        return project_to_schema(v, spec, root) if isinstance(v, list) and v else None
     v = _slot_value(name, base, artifacts)
     return _coerce(v, spec, name)
 
@@ -446,11 +532,12 @@ def fill_contract(contract, base, artifacts=None):
     if not contract:
         return {}, []
     artifacts = artifacts if artifacts is not None else base.get("artifacts", [])
+    root = (contract or {}).get("raw") if isinstance((contract or {}).get("raw"), dict) else None
     filled, missing = {}, []
     for f in contract["fields"]:
         name = f["name"]
         spec = _schema_spec(contract, name) or {}
-        val = _build_value(name, spec, base, artifacts)
+        val = _build_value(name, spec, base, artifacts, root=root or spec)
         if val is None and spec.get("type") not in ("object", "array"):
             raw = _slot_value(name, base, artifacts)
             val = _coerce(raw, spec, name) if raw is not None else None
@@ -460,23 +547,69 @@ def fill_contract(contract, base, artifacts=None):
     return filled, missing
 
 
+ARTIFACT_REF_RE = re.compile(r"[^\s\"']+\.(?:svg|png|pdf|eps|tiff?)\b", re.I)
+
+
+def collect_artifact_refs(obj, acc=None, depth=0):
+    """Recursively collect file references from artifacts / nested contract values."""
+    if acc is None:
+        acc = []
+    if depth > 8 or obj is None:
+        return acc
+    if isinstance(obj, dict):
+        p = obj.get("path")
+        if isinstance(p, str) and ARTIFACT_REF_RE.fullmatch(p.strip()):
+            acc.append(p.strip())
+        for k, v in obj.items():
+            if k != "path":
+                collect_artifact_refs(v, acc, depth + 1)
+    elif isinstance(obj, list):
+        for v in obj:
+            collect_artifact_refs(v, acc, depth + 1)
+    elif isinstance(obj, str):
+        m = ARTIFACT_REF_RE.fullmatch(obj.strip())
+        if m:
+            acc.append(obj.strip())
+    return acc
+
+
+def _is_within(path, out_dir):
+    """True when path resolves inside out_dir (blocks traversal and absolute escapes)."""
+    try:
+        p = Path(path)
+        if p.is_absolute():
+            target = p.resolve()
+        else:
+            target = (Path(out_dir) / p).resolve()
+        base = Path(out_dir).resolve()
+        target.relative_to(base)
+        return True, target
+    except Exception:
+        return False, None
+
+
 def _check_paths(result, out_dir):
-    """Every artifact path referenced by the result must exist in the output dir."""
+    """Every artifact path referenced by the result must exist inside the output dir."""
     if not out_dir:
         return []
-    out_dir = Path(out_dir)
-    missing = []
     refs = []
     for a in result.get("artifacts", []) or []:
         if isinstance(a, dict) and a.get("path"):
             refs.append(str(a["path"]))
     for f in (result.get("output_contract", {}) or {}).get("fields_filled", {}).values():
-        if isinstance(f, str) and re.search(r"\.(svg|png|pdf)$", f, re.I):
-            refs.append(f)
-        elif isinstance(f, list):
-            refs.extend(str(x) for x in f if isinstance(x, str) and re.search(r"\.(svg|png|pdf)$", x, re.I))
+        collect_artifact_refs(f, refs)
+    # nested contract values projected to the root
+    for k, v in result.items():
+        if k in ("artifacts", "artifacts_detail", "output_contract"):
+            continue
+        collect_artifact_refs(v, refs)
+    missing = []
     for ref in sorted(set(refs)):
-        if not (out_dir / ref).exists():
+        inside, _ = _is_within(ref, out_dir)
+        if not inside:
+            missing.append(ref + " (outside output directory)")
+            continue
+        if not (Path(out_dir) / ref).exists():
             missing.append(ref)
     return missing
 
@@ -678,18 +811,16 @@ def verify_written(out_dir, contract=None, semantic_status=None):
         report["validator"] = "none"
     refs = []
     for key in ("artifacts", "exports", "figure"):
-        val = data.get(key)
-        if isinstance(val, list):
-            refs += [v for v in val if isinstance(v, str)]
-        elif isinstance(val, str):
-            refs.append(val)
-        elif isinstance(val, dict):
-            for v in val.values():
-                if isinstance(v, str):
-                    refs.append(v)
-                elif isinstance(v, list):
-                    refs += [x for x in v if isinstance(x, str)]
-    missing = [r for r in refs if re.search(r"\.(svg|png|pdf)$", r, re.I) and not (out_dir / r).exists()]
+        collect_artifact_refs(data.get(key), refs)
+    collect_artifact_refs((data.get("output_contract") or {}).get("fields_filled"), refs)
+    missing = []
+    for r in sorted(set(refs)):
+        inside, _ = _is_within(r, out_dir)
+        if not inside:
+            missing.append(r + " (outside output directory)")
+            continue
+        if not (out_dir / r).exists():
+            missing.append(r)
     if missing:
         report["ok"] = False
         report["errors"].append({"path": "paths",
@@ -723,11 +854,20 @@ def write_result(result, out_dir):
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    public = result.pop("__contract_public__", None)
-    schema = result.pop("__contract_schema__", None)
+    public = result.get("__contract_public__")
+    schema = result.get("__contract_schema__")
     if public is not None:
+        public = dict(public)
+        # keep the public view in step with the final (possibly downgraded) status
+        if "status" in public or "status" in schema.get("properties", {}):
+            public["status"] = result.get("status")
+        if "status_reason" in schema.get("properties", {}) and result.get("status_reason"):
+            public["status_reason"] = result.get("status_reason")
+        result["__contract_public__"] = public
         util.write_json(out_dir / "result.json", public)
-        util.write_json(out_dir / "run_report.json", result)
+        report_view = {k: v for k, v in result.items()
+                       if k not in ("__contract_public__", "__contract_schema__", "__public__")}
+        util.write_json(out_dir / "run_report.json", report_view)
         result["__written__"] = {"file": "result.json", "strict": True,
                                  "fields": sorted(public), "schema": schema}
         result["__public__"] = public

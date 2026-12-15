@@ -327,18 +327,24 @@ def load_dataset(spec, input_dir, ds_index=1):
         rec["error"] = "chart type '%s' is not supported (bar, line, scatter)" % chart
         return rec
     rec["chart"] = chart
-    p = Path(path)
-    if not p.is_absolute():
-        p = Path(input_dir) / path
+    p, ok = materials.path_within(input_dir, path)
+    if not ok:
+        # never read a dataset outside the authorised input directory (traversal, absolute escape, symlink)
+        rec["error"] = "dataset path is outside the input directory: %s" % path
+        rec["rejected_path"] = True
+        return rec
     if not p.exists():
-        # tolerate specs that repeat the input folder or use a sibling-relative path
+        # tolerate specs that repeat the input folder or give the bare file name
         name = Path(path).name
-        for cand in (Path(input_dir) / name, Path(input_dir).parent / path, Path(input_dir).parent / name):
-            if cand.exists():
-                p = cand
-                break
+        cand, ok2 = materials.path_within(input_dir, name)
+        if ok2 and cand.exists():
+            p = cand
     if not p.exists():
         rec["error"] = "dataset file not found: %s" % path
+        return rec
+    if p.is_symlink():
+        rec["error"] = "dataset path is a symbolic link: %s" % path
+        rec["rejected_path"] = True
         return rec
     rec["resolved_path"] = str(p)
     rec["source_sha256"] = util.sha256_file(p)

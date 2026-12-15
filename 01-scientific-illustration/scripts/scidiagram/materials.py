@@ -38,12 +38,25 @@ MAX_EVIDENCE = 4000
 def _iter_input_files(root, max_files=200):
     root = Path(root)
     out = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    try:
+        root_real = root.resolve()
+    except OSError:
+        return out
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in {"__pycache__", "node_modules"})
+        # never descend through directory symlinks / junctions
+        dirnames[:] = [d for d in dirnames if not (Path(dirpath) / d).is_symlink()
+                       and not _is_link_like(Path(dirpath) / d)]
         for name in sorted(filenames):
             if name.startswith("."):
                 continue
             p = Path(dirpath) / name
+            if p.is_symlink():
+                continue
+            try:
+                p.resolve().relative_to(root_real)
+            except Exception:
+                continue
             try:
                 if p.stat().st_size > 60 * 1024 * 1024:
                     continue
@@ -55,41 +68,95 @@ def _iter_input_files(root, max_files=200):
     return out
 
 
+def _is_link_like(p):
+    """Detect Windows junctions/reparse points without following them."""
+    try:
+        if hasattr(os.path, "islink") and os.path.islink(p):
+            return True
+        attrs = getattr(os.lstat(p), "st_file_attributes", 0)
+        return bool(attrs & getattr(__import__("stat"), "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+    except OSError:
+        return False
+
+
+def path_within(root, candidate):
+    """Resolve candidate against root and return (path, allowed).
+
+    Symlinks and junctions are resolved, so a link that points outside root is
+    rejected; the returned path is absolute and guaranteed to be inside root.
+    """
+    try:
+        base = Path(root).resolve()
+        cand = Path(candidate)
+        if not cand.is_absolute():
+            cand = base / cand
+        real = cand.resolve()
+        real.relative_to(base)
+        return real, True
+    except Exception:
+        return None, False
+
+
 def _strings_that_look_like_paths(obj, acc, depth=0):
     if depth > 8:
         return
+    path_keys = {
+        "path", "file", "filename", "source", "pdf", "material", "materials",
+        "input", "inputs", "attachment", "attachments", "data", "files",
+    }
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if isinstance(v, str) and k.lower() in {
-                "path", "file", "filename", "source", "pdf", "material", "materials",
-                "input", "inputs", "attachment", "attachments", "data",
-            }:
-                acc.append(v)
+            if str(k).lower() in path_keys:
+                if isinstance(v, str):
+                    acc.append(v)
+                elif isinstance(v, list):
+                    for item in v[:50]:
+                        if isinstance(item, str):
+                            acc.append(item)
+                        else:
+                            _strings_that_look_like_paths(item, acc, depth + 1)
+                else:
+                    _strings_that_look_like_paths(v, acc, depth + 1)
             else:
                 _strings_that_look_like_paths(v, acc, depth + 1)
     elif isinstance(obj, list):
         for v in obj[:50]:
-            _strings_that_look_like_paths(v, acc, depth + 1)
+            if isinstance(v, str):
+                acc.append(v)
+            else:
+                _strings_that_look_like_paths(v, acc, depth + 1)
+
+
+REJECTED_PATHS = []  # populated by discover(); consumed by build_digest warnings
 
 
 def discover(input_dir, case=None):
-    """Return an ordered list of material records (metadata only)."""
+    """Return an ordered list of material records (metadata only).
+
+    Only files inside input_dir are accepted, whether they come from the directory
+    walk or from path strings inside case.json.  Traversal, absolute paths outside
+    the input root, symlinks and junctions are rejected and recorded.
+    """
     input_dir = Path(input_dir)
     found = []
     seen = set()
     explicit = []
+    REJECTED_PATHS.clear()
     if isinstance(case, dict):
         _strings_that_look_like_paths(case, explicit)
     for s in explicit:
-        cand = Path(s)
-        if not cand.is_absolute():
-            cand = input_dir / s
+        if not isinstance(s, str) or not s.strip():
+            continue
+        real, ok = path_within(input_dir, s)
+        if not ok:
+            REJECTED_PATHS.append(s[:200])
+            continue
         try:
-            if cand.is_file():
-                key = str(cand.resolve()).lower()
+            if real.is_file():
+                key = str(real).lower()
                 if key not in seen:
                     seen.add(key)
-                    found.append(cand)
+                    found.append(real)
         except OSError:
             continue
     for p in _iter_input_files(input_dir):
@@ -487,9 +554,18 @@ def build_digest(input_dir, work_dir, case=None, log=None):
     builder = DigestBuilder(work_dir, log=log)
     input_dir = Path(input_dir)
     files = discover(input_dir, case)
+    rejected = list(REJECTED_PATHS)
     for i, p in enumerate(files, 1):
         builder.add_material(p, input_dir, i)
-    return builder.finish()
+    digest = builder.finish()
+    if rejected:
+        digest.setdefault("warnings", []).append(
+            "%d path reference(s) in case.json were rejected because they point outside the input directory: %s"
+            % (len(rejected), ", ".join(rejected[:5])))
+        digest["rejected_paths"] = rejected
+        if log is not None:
+            log.event("intake", "path(s) outside input directory rejected", count=len(rejected), severity="warn")
+    return digest
 
 
 # --------------------------------------------------------------------------- #

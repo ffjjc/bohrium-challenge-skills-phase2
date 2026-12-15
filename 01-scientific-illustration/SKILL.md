@@ -8,7 +8,7 @@ description: >
   schematic, a pathway/mechanism drawing, a methods workflow, or a figure revised
   from source data, especially when the figure must cite where each claim comes
   from and must be delivered as editable SVG plus PNG and PDF.
-version: 1.2.0
+version: 1.3.0
 license: MIT
 entrypoint: scripts/pipeline.py
 runtime: python3 >= 3.9
@@ -39,18 +39,22 @@ PNG and PDF. It never invents a source, a number or a completed render.
 # 0. check the environment (fonts, PDF tools, rasteriser, browser)
 python scripts/pipeline.py doctor
 
-# 1. read the case material and index every sentence/cell as EVD-####
-python scripts/pipeline.py intake --input /input --work /app/work
+# 1. read the case material, index every sentence/cell as EVD-####, and write a
+#    candidate task brief + spec skeleton you then verify (recommended first step)
+python scripts/pipeline.py prepare --input /input --work /app/work
+#    -> /app/work/brief.md, task_brief.json, spec.skeleton.json, digest.json
 
-# 2. write a spec (see below), then build
+# 2. check the candidates against the quoted evidence, save your spec, then build
 python scripts/pipeline.py build --input /input --work /app/work --out /app/output --spec /app/work/spec.json
 
-# 3. edit an existing figure
+# 3. edit an existing figure (SVG in /app/output or /input)
 python scripts/pipeline.py edit --input /input --work /app/work --out /app/output --ops ops.json --ir /app/output/ir.json
 ```
 
-`build` and `edit` accept `--json` for a machine-readable summary. Exit code 0 means
-"ran and produced an honest status"; read `result.json.status` for the outcome.
+`build` and `edit` accept `--json` for a machine-readable summary; with `--json` the
+log echo is silenced so stdout is one JSON object. Exit code 0 means "ran and
+produced an honest status"; read `result.json.status` for the outcome. `intake`
+alone (without `prepare`) is still supported and does the same evidence indexing.
 
 ## What goes in, what comes out
 
@@ -75,6 +79,29 @@ Output directory:
 | `ir.json` / `scene.json` | the semantic model and the resolved geometry (input for later edits) |
 | `digest.json` | the material index behind every `EVD-####` |
 | `validation.json` / `validation.md` | findings by severity plus measured metrics |
+| `coverage.json` | source_claim → spec → IR → SVG element id → validation codes for every entity and relation |
+
+## What changed in 1.3.0
+
+- **Status equals reality.** `status_from` checks the declared export set and the files on disk
+  (missing, empty or corrupt PNG/PDF/SVG → `partial`); the CLI summary, `result.json`,
+  `run_report.json` and the exit code are reconciled after re-reading the written result. A
+  run that explicitly asks for SVG only (or passes `--skip-render` / `--formats svg`) is
+  allowed to succeed without previews.
+- **Recursive strict contracts.** Nested object schemas and object arrays are projected onto
+  their declared properties (so `artifacts` items can be `path` + `format` only under
+  `additionalProperties: false`); `$ref` to `#/$defs/...` and `allOf` are resolved for
+  projection; `jsonschema` validates when installed; unfillable required fields are reported,
+  never fabricated.
+- **Path safety.** Materials, CSV datasets and referenced outputs must resolve inside the
+  authorised input/output directory; `../`, absolute escapes, symlinks and junctions are
+  rejected and recorded in `digest.json.warnings`.
+- **`prepare`.** Reads the real case, materials and task, and writes a candidate brief and spec
+  skeleton (entities, relations with cue words, table columns/units, required artifacts,
+  uncertainties). Candidates are labelled as candidates and must be checked against quotes.
+- **Separator-aware label wrapping.** Over-long scientific names break at `-`, `/`, en-dash or
+  punctuation before a character break, so identifiers such as `ATG12-ATG5-ATG16L1` no longer
+  split mid-name.
 
 ## Workflow the agent should follow
 

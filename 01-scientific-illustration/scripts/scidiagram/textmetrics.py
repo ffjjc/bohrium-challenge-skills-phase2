@@ -197,8 +197,34 @@ class FontBook:
                 w += 0.52
         return w * size
 
+    def _break_token(self, tok, max_width, size, family, weight):
+        """Break an over-long token at scientific separators first, characters last."""
+        parts = re.split(r"(?<=[-/\u2010-\u2015_\u00b7.,:;])(?=\S)", tok)
+        pieces, cur = [], ""
+        for part in parts:
+            if not part:
+                continue
+            trial = cur + part
+            if cur and self.measure(trial, size, family, weight) > max_width:
+                pieces.append(cur)
+                cur = part
+            else:
+                cur = trial
+            while cur and self.measure(cur, size, family, weight) > max_width:
+                # single segment longer than the line: character break as the last resort
+                chunk = ""
+                for ch in cur:
+                    if chunk and self.measure(chunk + ch, size, family, weight) > max_width:
+                        break
+                    chunk += ch
+                pieces.append(chunk)
+                cur = cur[len(chunk):]
+        if cur:
+            pieces.append(cur)
+        return pieces or [tok]
+
     def wrap(self, text, max_width, size, family="sans", weight="normal", max_lines=6):
-        """Greedy word wrap; breaks inside very long tokens; CJK breaks anywhere."""
+        """Greedy word wrap; long tokens break at separators, then characters; CJK breaks anywhere."""
         text = (text or "").strip()
         if not text:
             return []
@@ -216,20 +242,17 @@ class FontBook:
                     if cur:
                         cur += " "
                     continue
+                if self.measure(tok, size, family, weight) > max_width:
+                    if cur:
+                        lines.append(cur.rstrip())
+                        cur = ""
+                    pieces = self._break_token(tok, max_width, size, family, weight)
+                    lines.extend(pieces[:-1])
+                    cur = pieces[-1]
+                    continue
                 trial = (cur + tok) if cur else tok
                 if self.measure(trial, size, family, weight) <= max_width or not cur:
-                    if self.measure(tok, size, family, weight) > max_width and not cur:
-                        # hard-break a single over-long token
-                        piece = ""
-                        for ch in tok:
-                            if piece and self.measure(piece + ch, size, family, weight) > max_width:
-                                lines.append(piece)
-                                piece = ch
-                            else:
-                                piece += ch
-                        cur = piece
-                    else:
-                        cur = trial
+                    cur = trial
                 else:
                     lines.append(cur)
                     cur = tok
