@@ -329,11 +329,16 @@ def _add_errors(ax, panel, s, xs, style):
             continue
         lo = err.get("lower", [None] * len(s["values"]))[i]
         up = err.get("upper", [None] * len(s["values"]))[i]
-        if lo is None or up is None or lo < 0 or up < 0:
+        if lo is None or up is None:
             continue
         if err.get("symmetric"):
+            if lo < 0 or up < 0:
+                # a negative magnitude is not an uncertainty; refused upstream
+                continue
             y0, y1 = v - lo, v + up
         else:
+            # absolute bounds: a negative lower bound is a position on the axis,
+            # not an error, and is drawn where the table puts it
             y0, y1 = lo, up
         if panel.get("log_y") and (y0 <= 0 or y1 <= 0):
             continue

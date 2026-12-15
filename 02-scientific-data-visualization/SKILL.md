@@ -1,7 +1,7 @@
 ---
 name: scichart-trace
 description: Build a publication-quality scientific figure from an unfamiliar case input, keep every drawn element traceable to a source cell, verify that every character of the figure can actually be drawn, validate the rendered geometry independently, and support fidelity-preserving edits of a generated figure or of a figure that arrives as an SVG alone. Use when a case supplies data plus a description of the wanted chart, or when an existing figure must be revised without changing its scientific content.
-version: "1.2.1"
+version: "1.3.0"
 ---
 
 # SciChart-Trace
@@ -69,12 +69,29 @@ they are fixed by the platform, not by this skill.
 3. **Join files by key.** Rows from a second file are matched on a key column
    (`join.key_column`, defaulting to the category column), never on row order.
    A key present in one file only, a duplicated key, or a missing key column
-   stops the run with the offending values listed.
+   stops the run with the offending values listed. A source named by
+   `data.sources[]` must have a unique `source_id` and an existing file; a
+   series `source_id` (or `errors.source_id`) that is not one of the loaded
+   sources stops the run — an explicitly named source is never replaced by
+   another table, whatever its column names. A declared `sha256` is verified
+   against the file before reading.
 4. **Build the ChartSpec.** Category order follows first appearance in the file.
    Duplicate labels stay separate rows. A numeric `x_column` is drawn in data
    units and a categorical mark on such an axis is refused. A unit conversion
    needs an explicit factor, an authorisation flag and a reason, and it scales
    the centre **and every error quantity** by the same factor.
+
+   Units are read from the header (`value (mg)`). `series.unit` may only differ
+   from the header unit when an authorised `unit_conversion` is declared whose
+   factor agrees with the tabulated ratio of the two units; assigning `unit: "g"`
+   to a column in mg is refused as a relabelling. The unit of an error column
+   must equal the centre unit or be converted by its own
+   `errors.unit_conversion {authorized, reason, from, to, factor}`; an error
+   column without a unit is recorded as the anomaly `error_unit_missing`. A
+   negative error magnitude is refused; negative absolute bounds (`kind: "ci"`
+   with `lower_column`/`upper_column`) are positions on the axis and are drawn
+   as given. When the centre and its uncertainty live in different files,
+   `errors.source_id` names the error table and is joined on the same key.
 5. **Choose the fonts by measurement, not by assumption.** Every string the figure
    will draw is collected first (titles, axis labels, categories, series and
    legend names, panel ids, colour-scale labels, annotations, custom text). Font
@@ -97,7 +114,14 @@ they are fixed by the platform, not by this skill.
    value of every element from the raw cells and the declared transformation,
    recover the axis mapping from the drawn tick marks, invert the geometry and
    compare — signed bars, every polyline vertex, every pie sector angle, cell
-   colours, box statistics and fliers. Check the text separately: every required
+   colours, box statistics and fliers. The source-semantic gate (`SSG-00` to
+   `SSG-04`) rebuilds the categories, join rows, source table, unit factor and
+   error rows from the original spec and the files on disk only — never from the
+   generator's own data model — and compares centre, error magnitude/bounds,
+   record position and final unit with what was delivered; `BIND-04` holds each
+   error element's claimed centre and bounds to its series, and `ERR-LOG` refuses
+   an error bar whose end reaches zero or below on a log axis. Check the text
+   separately: every required
    string is on the page, every character drawn is covered by a family the file
    itself names, the renderer reported no replaced glyph, and the strings reach the
    PDF. Compare the SVG, the PNG and the PDF with each other so a replaced file

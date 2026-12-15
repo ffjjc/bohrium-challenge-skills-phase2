@@ -5,6 +5,16 @@ pretending otherwise.
 
 ## Validation scope
 
+- **Unit conversion factors are checked against a fixed table of units.** The
+  table covers mass (kg, g, mg, ug, ng, pg), volume (l to pl), length (m to pm),
+  amount (mol, mmol, umol, nmol), time (s, ms, min, h, day) and the `u`/`µ`/`μ`
+  aliases. A conversion between units outside this table is accepted on its
+  stated factor if it is authorised and its `from`/`to` agree with the header and
+  the declared unit; the factor itself cannot be verified against a ratio the
+  table does not know. A conversion factor that contradicts the table is refused.
+- **A unit-less error column cannot be compared.** When the error column has no
+  unit in its header the run records `error_unit_missing` and keeps the number as
+  given; only a column that states a different unit is checked or refused.
 - **Axis calibration depends on the drawn ticks.** When an axis has fewer than two
   parseable tick labels, or the fit residual exceeds 2 % of the span, geometry
   checks become `FAIL` with the residual stated (three or more ticks) or

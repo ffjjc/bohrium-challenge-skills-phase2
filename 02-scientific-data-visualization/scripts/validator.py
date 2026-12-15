@@ -91,23 +91,36 @@ def _record_index(rec, dataspec):
 
 
 def _recomputed(dataspec):
-    """(series_id, index) -> value/low/high recomputed from raw cells and the factor."""
+    """(series_id, index) -> value/low/high recomputed from raw cells and the factors."""
     recs = {r["record_id"]: r for r in dataspec["records"]}
-    factors = {t["series_id"]: float(t["factor"]) for t in dataspec.get("transforms", [])}
+    # a centre factor and an error factor are tracked apart: an error column may be
+    # converted on its own (g -> mg) without touching the centre
+    cfac, efac = {}, {}
+    for t in dataspec.get("transforms", []):
+        sid_ = t["series_id"]
+        f_ = float(t["factor"])
+        if t.get("kind") == "error_unit_scale":
+            efac[sid_] = efac.get(sid_, 1.0) * f_
+        else:
+            cfac[sid_] = cfac.get(sid_, 1.0) * f_
+            efac[sid_] = efac.get(sid_, 1.0) * f_
     err_recs = {}
     for r in dataspec["records"]:
         if r.get("uncertainty"):
             err_recs.setdefault((r["series_id"], r["uncertainty"]), []).append(r)
     for k in err_recs:
-        err_recs[k].sort(key=lambda r: (r["row"], r["column_index"]))
+        # category_index is the position on the axis; row order in the source file
+        # is not the plot order once a series is joined by key
+        err_recs[k].sort(key=lambda r: (r.get("category_index", r["row"] - 2), r["column_index"]))
     out = {}
     for s in dataspec["series"]:
-        f = factors.get(s["series_id"], 1.0)
+        f = cfac.get(s["series_id"], 1.0)
+        fe = efac.get(s["series_id"], 1.0)
         kind = s["errors"].get("kind")
         for i, rid in enumerate(s["record_ids"]):
             rec = recs.get(rid)
             info = {"value": None, "low": None, "high": None, "factor": f,
-                    "source_value": None}
+                    "error_factor": fe, "source_value": None}
             if rec and rec.get("status") == "edited":
                 info["value"] = rec.get("value")
                 info["source_value"] = (rec.get("edit") or {}).get("was")
@@ -122,7 +135,7 @@ def _recomputed(dataspec):
             if s["errors"].get("symmetric"):
                 mags = err_recs.get((s["series_id"], kind), [])
                 if i < len(mags) and mags[i].get("value") is not None:
-                    mag = mags[i]["value"] * f
+                    mag = mags[i]["value"] * fe
                     if info["value"] is not None:
                         info["low"] = info["value"] - mag
                         info["high"] = info["value"] + mag
@@ -131,9 +144,9 @@ def _recomputed(dataspec):
                 los = err_recs.get((s["series_id"], "lower"), [])
                 his = err_recs.get((s["series_id"], "upper"), [])
                 if i < len(los) and los[i].get("value") is not None:
-                    info["low"] = los[i]["value"] * f
+                    info["low"] = los[i]["value"] * fe
                 if i < len(his) and his[i].get("value") is not None:
-                    info["high"] = his[i]["value"] * f
+                    info["high"] = his[i]["value"] * fe
             out[(s["series_id"], i)] = info
     return out
 
@@ -404,6 +417,42 @@ def _binding(rep, dataspec, mapping, recomputed, spec=None):
             "%d element/record pairs cross-checked" % checked, checked, checked - len(bad),
             "the value an element claims must equal the value in the record it points at",
             None if not bad else str(bad[:5]))
+
+    # an error element states the centre and the two bounds it draws: those claims
+    # must be the centre and bounds of the series at that category
+    ser = {s["series_id"]: s for s in dataspec["series"]}
+    bad_e, n_e = [], 0
+    for e in mapping["entries"]:
+        if e.get("role") != "error":
+            continue
+        s = ser.get(e.get("series_id"))
+        ci = e.get("category_index")
+        if s is None or not isinstance(ci, int) or ci >= len(s["values"]):
+            continue
+        kind_e = (s.get("errors") or {}).get("kind")
+        if kind_e in (None, "none") or str(kind_e).startswith("unknown"):
+            continue
+        v = s["values"][ci]
+        lo = (s["errors"].get("lower") or [None] * len(s["values"]))[ci]
+        up = (s["errors"].get("upper") or [None] * len(s["values"]))[ci]
+        if v is None or lo is None or up is None:
+            continue
+        low, high = (v - lo, v + up) if s["errors"].get("symmetric") else (lo, up)
+        exp = e.get("expected") or {}
+        n_e += 1
+        for name, got, want in (("center", exp.get("center"), v),
+                                ("low", exp.get("low"), low),
+                                ("high", exp.get("high"), high)):
+            if want is None:
+                continue
+            if got is None or abs(got - want) > 1e-9 * max(1.0, abs(want)):
+                bad_e.append((e["element_id"], name, got, want))
+    rep.add("BIND-04", "error element expectation vs series error",
+            PASS if not bad_e else FAIL,
+            "%d error element(s) checked against their series bounds" % n_e, n_e,
+            n_e - len(bad_e),
+            "an error element must claim the centre and bounds of the series it is bound to",
+            None if not bad_e else str(bad_e[:5]))
 
     # coverage: every value a panel draws has an element. A series the spec never
     # asks any panel to draw is reported separately instead of being demanded here.
@@ -1117,6 +1166,337 @@ def _text_integrity(rep, spec, dataspec, artifacts, text_report=None):
                     [pdf, svg_path])
 
 
+def _ssg_col(tbl, name):
+    """Column index by exact header or by the name before the unit parentheses."""
+    if name is None or tbl is None:
+        return None
+    cols = list(tbl.columns)
+    if name in cols:
+        return cols.index(name)
+    bases = [input_reader.split_unit(c)[0] for c in cols]
+    if name in bases:
+        return bases.index(name)
+    want_base, want_unit = input_reader.split_unit(str(name))
+    if want_unit:
+        for i, c in enumerate(cols):
+            b_, u_ = input_reader.split_unit(c)
+            if b_ == want_base and _ssg_unit(u_) == _ssg_unit(want_unit):
+                return i
+    return None
+
+
+def _ssg_unit(u):
+    s = "" if u is None else str(u).strip().replace("\u00b5", "u").replace("\u03bc", "u")
+    return s.replace(" ", "")
+
+
+def _ssg_problems(where, msg, out):
+    out.append("%s: %s" % (where, msg))
+
+
+def _independent_expected(spec, tables):
+    """Recompute every centre and error from the raw tables and the spec only.
+
+    Nothing from the generator's DataSpec, mapping or row bookkeeping is used as
+    an input here: the categories, the join, the source table, the unit factor
+    and the error rows are all derived again from the files on disk.
+    """
+    data = spec.get("data") or {}
+    out, problems = {}, []
+    prim_id = data.get("source_id") or ("src1" if "src1" in tables else
+                                        (next(iter(tables)) if tables else None))
+    prim = tables.get(prim_id)
+    if prim is None:
+        return out, ["primary source %r not among the re-read tables %s" % (prim_id, sorted(tables))]
+    cat_col = data.get("category_column")
+    cat_i = _ssg_col(prim, cat_col)
+    if cat_col and cat_i is None:
+        return out, ["category column %r not found in %s" % (cat_col, prim_id)]
+    if cat_i is not None:
+        cats = [str(r[cat_i]).strip() if cat_i < len(r) else "" for r in prim.rows]
+    else:
+        cats = [str(i + 1) for i in range(len(prim.rows))]
+    join_cfg = data.get("join") or {}
+    default_key = join_cfg.get("key_column") or cat_col
+    scfgs = data.get("series")
+    scfgs = scfgs if isinstance(scfgs, list) else ([scfgs] if scfgs else [])
+
+    for k, scfg in enumerate(scfgs, 1):
+        sid = scfg.get("series_id") or ("S%d" % k)
+        src = scfg.get("source_id") or prim_id
+        tbl = tables.get(src)
+        if tbl is None:
+            _ssg_problems("series " + sid, "source %r is not loaded (%s)"
+                          % (src, sorted(tables)), problems)
+            continue
+        row_of = list(range(len(cats)))
+        if tbl is not prim:
+            key = scfg.get("key_column") or default_key
+            ki = _ssg_col(tbl, key) if key else None
+            if ki is None:
+                _ssg_problems("series " + sid, "join key column %r not found in %s" % (key, src),
+                              problems)
+                continue
+            index, dup = {}, False
+            for r, row in enumerate(tbl.rows):
+                kk = str(row[ki]).strip() if ki < len(row) else ""
+                if kk in index:
+                    dup = True
+                index.setdefault(kk, r)
+            if dup:
+                _ssg_problems("series " + sid, "join key %r repeats in %s" % (key, src), problems)
+                continue
+            missing = [c for c in cats if c not in index]
+            if missing:
+                _ssg_problems("series " + sid, "keys %r of the primary are absent from %s"
+                              % (missing[:5], src), problems)
+                continue
+            row_of = [index[c] for c in cats]
+        elif len(tbl.rows) != len(cats):
+            _ssg_problems("series " + sid, "%s has %d rows for %d categories"
+                          % (src, len(tbl.rows), len(cats)), problems)
+            continue
+        ci = _ssg_col(tbl, scfg.get("column"))
+        if ci is None:
+            _ssg_problems("series " + sid, "column %r not found in %s"
+                          % (scfg.get("column"), src), problems)
+            continue
+        _, src_unit = input_reader.split_unit(tbl.columns[ci])
+        declared = scfg.get("unit")
+        conv = scfg.get("unit_conversion") or {}
+        factor = 1.0
+        dst_unit = declared or src_unit
+        if conv:
+            if conv.get("authorized") and conv.get("reason"):
+                try:
+                    factor = float(conv.get("factor"))
+                except (TypeError, ValueError):
+                    _ssg_problems("series " + sid, "conversion factor is not a number", problems)
+                    continue
+                if conv.get("to"):
+                    dst_unit = conv.get("to")
+            else:
+                _ssg_problems("series " + sid, "conversion declared without authorisation", problems)
+                continue
+        elif declared and src_unit and _ssg_unit(declared) != _ssg_unit(src_unit):
+            _ssg_problems("series " + sid, "spec unit %r differs from the header unit %r "
+                          "without a conversion" % (declared, src_unit), problems)
+            continue
+        ecfg = scfg.get("errors") or {}
+        ekind = ecfg.get("kind")
+        err_ok = ekind in ("sd", "sem", "ci95", "ci") or ekind == "range"
+        etbl, erow = tbl, row_of
+        esrc = ecfg.get("source_id")
+        if esrc and esrc != src:
+            etbl = tables.get(esrc)
+            if etbl is None:
+                _ssg_problems("series " + sid, "error source %r is not loaded" % esrc, problems)
+                continue
+            ekey = ecfg.get("key_column") or scfg.get("key_column") or default_key
+            eki = _ssg_col(etbl, ekey) if ekey else None
+            if eki is None:
+                _ssg_problems("series " + sid, "error join key %r not found in %s"
+                              % (ekey, esrc), problems)
+                continue
+            eindex, edup = {}, False
+            for r_, row_ in enumerate(etbl.rows):
+                kk = str(row_[eki]).strip() if eki < len(row_) else ""
+                if kk in eindex:
+                    edup = True
+                eindex.setdefault(kk, r_)
+            if edup or any(c not in eindex for c in cats):
+                _ssg_problems("series " + sid, "error join on %r from %s is ambiguous or "
+                              "incomplete" % (ekey, esrc), problems)
+                continue
+            erow = [eindex[c] for c in cats]
+
+        def _efactor(col_idx, label):
+            _, u = input_reader.split_unit(etbl.columns[col_idx])
+            if not _ssg_unit(u) or not _ssg_unit(src_unit) or _ssg_unit(u) == _ssg_unit(src_unit):
+                return 1.0
+            ec = ecfg.get("unit_conversion") or {}
+            if not (ec.get("authorized") and ec.get("reason")):
+                _ssg_problems("series " + sid, "error column %s is in %r but the centre is in %r "
+                              "with no authorised conversion" % (label, u, src_unit), problems)
+                return None
+            return float(ec.get("factor") or 0.0) or None
+
+        for i in range(len(cats)):
+            ri = row_of[i]
+            row = tbl.rows[ri]
+            raw = row[ci] if ci < len(row) else ""
+            val, _ = input_reader.parse_number(raw)
+            info = {"value": None if val is None else val * factor, "magnitude": None,
+                    "low": None, "high": None, "source_id": src, "row": ri + 2,
+                    "col": ci + 1, "unit": dst_unit, "source_value": val,
+                    "source_unit": src_unit, "kind": ekind}
+            if err_ok:
+                eri = erow[i]
+                erow_data = etbl.rows[eri]
+                if ecfg.get("lower_column") or ecfg.get("upper_column"):
+                    li = _ssg_col(etbl, ecfg.get("lower_column"))
+                    ui = _ssg_col(etbl, ecfg.get("upper_column"))
+                    lf = _efactor(li, "lower") if li is not None else 1.0
+                    uf = _efactor(ui, "upper") if ui is not None else 1.0
+                    if lf is None or uf is None:
+                        continue
+                    lv = input_reader.parse_number(erow_data[li])[0] if li is not None and li < len(erow_data) else None
+                    uv = input_reader.parse_number(erow_data[ui])[0] if ui is not None and ui < len(erow_data) else None
+                    info["low"] = None if lv is None else lv * lf * factor
+                    info["high"] = None if uv is None else uv * uf * factor
+                elif ecfg.get("column"):
+                    ei = _ssg_col(etbl, ecfg["column"])
+                    if ei is None:
+                        _ssg_problems("series " + sid, "error column %r not found in %s"
+                                      % (ecfg["column"], etbl.source_id), problems)
+                        continue
+                    ef = _efactor(ei, "error")
+                    if ef is None:
+                        continue
+                    ev = input_reader.parse_number(erow_data[ei])[0] if ei < len(erow_data) else None
+                    if ev is not None:
+                        mag = ev * ef * factor
+                        info["magnitude"] = mag
+                        if val is not None:
+                            info["low"] = val * factor - mag
+                            info["high"] = val * factor + mag
+            out[(sid, i)] = info
+    return out, problems
+
+
+def _source_semantic_gate(rep, spec, dataspec, tables):
+    """Source-semantic gate: does the delivered data equal the raw files re-read?
+
+    The expectation is rebuilt from the original spec and the re-read tables; the
+    generator's DataSpec is the object under test, never the reference.
+    """
+    expected, problems = _independent_expected(spec, tables)
+    rep.add("SSG-00", "source resolution from the raw files",
+            PASS if not problems else FAIL,
+            "independent statement: %d problem(s)" % len(problems),
+            "every declared source resolves, every join key is unique and present",
+            problems[:5] or None,
+            "a declared source, column or join key that cannot be resolved from the raw files "
+            "is a failure of the figure, not a reason to fall back to another table",
+            None if not problems else str(problems[:5]))
+    if not expected:
+        return
+
+    bad_v, bad_e, bad_r, bad_u, n_v, n_e, n_r, n_u = [], [], [], [], 0, 0, 0, 0
+    recs = {r["record_id"]: r for r in dataspec["records"]}
+    expected_src = {}
+    for s in dataspec["series"]:
+        sid = s["series_id"]
+        n_u += 1
+        src_want = expected.get((sid, 0), {}).get("source_id")
+        if src_want and s.get("source_id") != src_want:
+            bad_r.append((sid, "series", "source_id", s.get("source_id"), src_want))
+        if _ssg_unit(s.get("unit")) != _ssg_unit(expected.get((sid, 0), {}).get("unit")):
+            bad_u.append((sid, "series", s.get("unit"), expected.get((sid, 0), {}).get("unit")))
+        eunit = (s.get("errors") or {}).get("unit")
+        if eunit is not None and _ssg_unit(eunit) != _ssg_unit(expected.get((sid, 0), {}).get("unit")):
+            bad_u.append((sid, "errors", eunit, expected.get((sid, 0), {}).get("unit")))
+        for i, rid in enumerate(s["record_ids"]):
+            exp = expected.get((sid, i))
+            if exp is None:
+                continue
+            n_v += 1
+            got = s["values"][i] if i < len(s["values"]) else None
+            rec = recs.get(rid) or {}
+            unchanged = (got is None) == (exp["value"] is None) and (
+                got is None or _close(got, exp["value"], 1e-9 * max(1.0, abs(exp["value"]))))
+            if not unchanged:
+                # an authorised data edit may move a value; it must name the raw cell
+                # it replaces and carry authorization and a reason
+                ed = rec.get("edit") or {}
+                if (rec.get("status") == "edited" and ed.get("authorized") is True
+                        and ed.get("reason") and ed.get("was") is not None
+                        and exp["value"] is not None
+                        and _close(ed["was"], exp["value"], 1e-9 * max(1.0, abs(exp["value"])))
+                        and _close(got, rec.get("value"), 1e-9 * max(1.0, abs(rec.get("value") or 0)))):
+                    unchanged = True
+            if not unchanged:
+                bad_v.append((sid, i, got, exp["value"]))
+            n_r += 1
+            if rec.get("source_id") != exp["source_id"] or rec.get("row") != exp["row"] \
+                    or rec.get("column_index") != exp["col"]:
+                bad_r.append((sid, i, (rec.get("source_id"), rec.get("row"), rec.get("column_index")),
+                              (exp["source_id"], exp["row"], exp["col"])))
+            err = s["errors"]
+            if exp["kind"] in ("sd", "sem", "ci95", "ci", "range"):
+                n_e += 1
+                if err.get("symmetric"):
+                    lo = (err.get("lower") or [None] * len(s["values"]))[i]
+                    up = (err.get("upper") or [None] * len(s["values"]))[i]
+                    want = exp["magnitude"]
+                    tol = 1e-9 * max(1.0, abs(want or 0))
+                    if (lo is None) != (want is None) or (want is not None and not _close(lo, want, tol)) \
+                            or (up is None) != (want is None) or (want is not None and not _close(up, want, tol)):
+                        bad_e.append((sid, i, "magnitude", lo, up, want))
+                else:
+                    lo = (err.get("lower") or [None] * len(s["values"]))[i]
+                    up = (err.get("upper") or [None] * len(s["values"]))[i]
+                    for name, g, w in (("low", lo, exp["low"]), ("high", up, exp["high"])):
+                        if (g is None) != (w is None) or (w is not None and not _close(g, w, 1e-9 * max(1.0, abs(w)))):
+                            bad_e.append((sid, i, name, g, w))
+    rep.add("SSG-01", "centre values from the raw files", PASS if not bad_v else FAIL,
+            "%d centre(s) re-read, %d differ" % (n_v, len(bad_v)), n_v, n_v - len(bad_v),
+            "every plotted centre must equal the raw cell of the declared source, key and unit",
+            None if not bad_v else str(bad_v[:5]))
+    rep.add("SSG-02", "error magnitudes and bounds from the raw files",
+            PASS if not bad_e else FAIL,
+            "%d error quantity set(s) re-read, %d differ" % (n_e, len(bad_e)), n_e,
+            n_e - len(bad_e),
+            "the error drawn at a category must come from the same source row as its centre, in "
+            "the unit the error column declares",
+            None if not bad_e else str(bad_e[:5]))
+    rep.add("SSG-03", "record position per plotted element", PASS if not bad_r else FAIL,
+            "%d record(s) checked, %d point at another cell" % (n_r, len(bad_r)), n_r,
+            n_r - len(bad_r),
+            "a record must name the source file, row and column the value was read from",
+            None if not bad_r else str(bad_r[:5]))
+    rep.add("SSG-04", "final unit per series", PASS if not bad_u else FAIL,
+            "%d series checked, %d carry another unit than the table and conversion give"
+            % (n_u, len(bad_u)), n_u, n_u - len(bad_u),
+            "the unit of a series is the header unit, or the target of an authorised conversion",
+            None if not bad_u else str(bad_u[:5]))
+
+
+def _log_endpoints(rep, spec, dataspec):
+    """On a log axis both ends of every drawn error bar must be positive."""
+    for panel in spec.get("panels") or []:
+        if not (panel.get("log_y") or panel.get("log_x")):
+            continue
+        bad = []
+        n = 0
+        for sid in panel.get("series") or [s["series_id"] for s in dataspec["series"]]:
+            s = next((x for x in dataspec["series"] if x["series_id"] == sid), None)
+            if s is None:
+                continue
+            err = s["errors"]
+            if err.get("kind") in (None, "none") or str(err.get("kind")).startswith("unknown"):
+                continue
+            for i, v in enumerate(s["values"]):
+                if v is None:
+                    continue
+                lo = (err.get("lower") or [None] * len(s["values"]))[i]
+                up = (err.get("upper") or [None] * len(s["values"]))[i]
+                if lo is None or up is None:
+                    continue
+                n += 1
+                low, high = (v - lo, v + up) if err.get("symmetric") else (lo, up)
+                if panel.get("log_y") and (low <= 0 or high <= 0):
+                    bad.append((sid, i, low, high))
+        if n:
+            rep.add("ERR-LOG:%s" % panel["panel_id"], "error bar ends on a log axis",
+                    PASS if not bad else FAIL,
+                    "%d bar(s) checked, %d end at or below zero" % (n, len(bad)), n,
+                    n - len(bad),
+                    "a log axis can only draw a bar whose two ends lie above zero; plotting a "
+                    "clipped or skipped bound would misstate the uncertainty",
+                    None if not bad else str(bad[:5]))
+
+
 def validate(artifacts, dataspec, spec, mapping, report_json=None, unavailable=(),
              out_dir=None, result=None, text_report=None):
     rep = Report()
@@ -1132,6 +1512,7 @@ def validate(artifacts, dataspec, spec, mapping, report_json=None, unavailable=(
                 % (len(tables), len(main.rows), len(main.columns)),
                 meta.get("n_rows"), len(main.rows), "re-parse must succeed")
         _check_cells(rep, tables, dataspec)
+        _source_semantic_gate(rep, spec, dataspec, tables)
     else:
         rep.add("SRC-02", "source re-read", NOT_RUN, "no source could be re-read", None, None,
                 "the table cannot be re-parsed")
@@ -1139,6 +1520,7 @@ def validate(artifacts, dataspec, spec, mapping, report_json=None, unavailable=(
     recomputed = _recomputed(dataspec)
     _conversion(rep, dataspec, recomputed)
     _semantic(rep, dataspec, spec)
+    _log_endpoints(rep, spec, dataspec)
     _binding(rep, dataspec, mapping, recomputed, spec)
     _legend(rep, dataspec, mapping, spec)
 

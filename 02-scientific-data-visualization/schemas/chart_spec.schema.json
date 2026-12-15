@@ -13,7 +13,8 @@
       "required": ["source", "series"],
       "properties": {
         "source": {"type": "string", "description": "Path to CSV/TSV/JSON/XLSX, relative to the spec."},
-        "source_id": {"type": "string"},
+        "source_id": {"type": "string", "description": "Id of the primary source; defaults to src1 and must be unique among the loaded sources."},
+        "sha256": {"type": "string", "description": "Optional expected sha256 of the primary file; a mismatch stops the run."},
         "sheet": {"type": "string"},
         "category_column": {"type": "string"},
         "duplicate_policy": {"enum": ["keep_index", "reject"]},
@@ -36,7 +37,8 @@
             "properties": {
               "path": {"type": "string"},
               "source_id": {"type": "string"},
-              "sheet": {"type": "string"}
+              "sheet": {"type": "string"},
+              "sha256": {"type": "string", "description": "Optional expected sha256 of this file; a mismatch stops the run."}
             }
           }
         },
@@ -48,9 +50,10 @@
             "required": ["column"],
             "properties": {
               "series_id": {"type": "string"},
+              "source_id": {"type": "string", "description": "Source table of the centre; must name a loaded source. Never falls back to another table."},
               "column": {"type": "string"},
               "label": {"type": "string"},
-              "unit": {"type": "string"},
+              "unit": {"type": "string", "description": "Unit of the delivered numbers; may differ from the header unit only with an authorised unit_conversion whose factor matches the unit ratio."},
               "color": {"type": "string"},
               "statistic": {"enum": ["raw", "mean", "median", "sum"]},
               "errors": {
@@ -60,7 +63,21 @@
                   "kind": {"enum": ["none", "sd", "sem", "ci95", "ci", "range"]},
                   "column": {"type": "string", "description": "Symmetric magnitude column."},
                   "lower_column": {"type": "string"},
-                  "upper_column": {"type": "string"}
+                  "upper_column": {"type": "string"},
+                  "source_id": {"type": "string", "description": "Source table of the uncertainty, joined on the same key; defaults to the series source."},
+                  "key_column": {"type": "string", "description": "Join key for the error table; defaults to the series join key."},
+                  "unit_conversion": {
+                    "type": "object",
+                    "description": "Converts the error column (not the centre) into the centre's source unit.",
+                    "required": ["factor", "authorized", "reason"],
+                    "properties": {
+                      "from": {"type": "string"},
+                      "to": {"type": "string"},
+                      "factor": {"type": "number"},
+                      "authorized": {"const": true},
+                      "reason": {"type": "string"}
+                    }
+                  }
                 }
               },
               "unit_conversion": {

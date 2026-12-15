@@ -36,7 +36,7 @@ import input_reader  # noqa: E402
 import text_coverage  # noqa: E402
 import validator  # noqa: E402
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 SKILL_ROOT = os.path.dirname(HERE)
 PRESETS = os.path.join(SKILL_ROOT, "presets")
 
@@ -45,7 +45,8 @@ MATERIAL_ANOMALIES = {"nonnumeric_cell", "series_all_missing", "error_bounds_mis
 
 # A defect in one of these makes the deliverable untrustworthy, whatever else
 # passed: it is a "core" finding and no run may report complete while one exists.
-CORE_CHECKS = ("SRC-", "BIND-01", "BIND-02", "GEO-", "TXT-00", "TXT-01", "TXT-02", "TXT-03",
+CORE_CHECKS = ("SRC-", "SSG-", "ERR-LOG", "BIND-01", "BIND-02", "BIND-04", "GEO-", "TXT-00",
+               "TXT-01", "TXT-02", "TXT-03",
                "EXP-SVG-1", "EXP-SVG-2", "EXP-PNG", "EXP-PDF-1", "REF-01",
                "SEM-01", "SEM-02", "SEM-03", "SEM-06", "SEM-07", "AXIS-01")
 # Evidence that could not be judged is a limitation, not a failure. A listed check
@@ -149,21 +150,37 @@ def build(spec, spec_dir, work_dir):
     # the primary source is read first so that "the first table" is the primary
     # table, whatever order the joined sources were declared in
     primary_id = data_cfg.get("source_id") or "src1"
+
+    def _check_declared_hash(sid_, table, declared):
+        if declared and str(declared).lower() != str(table.sha256).lower():
+            raise data_model.DataError(
+                "source %s: the declared sha256 %r does not match the file %s (%s)"
+                % (sid_, declared, table.path, table.sha256))
+
     if src:
         path = resolve(spec_dir, src)
-        if not os.path.exists(path):
+        if not os.path.isfile(path):
             raise FileNotFoundError("data source not found: %s" % path)
         tables[primary_id] = input_reader.read_table(path, source_id=primary_id,
                                                      sheet=data_cfg.get("sheet"))
+        _check_declared_hash(primary_id, tables[primary_id], data_cfg.get("sha256"))
     for s in extra_sources:
+        if not isinstance(s, dict) or not s.get("path"):
+            raise data_model.DataError(
+                "every entry of data.sources needs a path; got %r" % (s,))
         p = resolve(spec_dir, s["path"])
-        if not os.path.exists(p):
+        if not os.path.isfile(p):
             raise FileNotFoundError("data source not found: %s" % p)
         sid_ = s.get("source_id") or os.path.splitext(os.path.basename(p))[0]
+        if sid_ in tables:
+            raise data_model.DataError(
+                "data source id %r is declared more than once (%s); one id must name one table"
+                % (sid_, sorted(tables)))
         tables[sid_] = input_reader.read_table(p, source_id=sid_, sheet=s.get("sheet"))
+        _check_declared_hash(sid_, tables[sid_], s.get("sha256"))
     source_id = data_cfg.get("source_id") or (next(iter(tables)) if tables else "src1")
     if source_id not in tables:
-        raise FileNotFoundError("data source not found: %s" % resolve(spec_dir, src))
+        raise FileNotFoundError("data source not found: primary source %r" % source_id)
     data_cfg = dict(data_cfg, source_id=source_id)
     table = tables[source_id]
     dataspec = data_model.build_dataspec(tables, data_cfg)

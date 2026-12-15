@@ -68,6 +68,35 @@ readers are self-contained. No JSON Schema library is required either; the
 contract interpreter is written against the standard library and reports the
 keywords it does not decide.
 
+## Version 1.3.0
+
+Version 1.3.0 keeps 1.2.1 and closes four source-semantics defects that an
+independent probe reproduced in 1.2.1:
+
+- (a) a series `source_id` that is not one of the loaded sources stops the run;
+  1.2.1 silently fell back to the primary table when the two files shared column
+  names. Source ids must now be unique, every declared path must exist, and an
+  optional declared `sha256` is verified.
+- (b) the unit of an error column is honoured: a centre in mg with an SD column
+  in g is refused unless `errors.unit_conversion {authorized, reason, from, to,
+  factor}` is declared, and an authorised conversion scales only the error
+  quantity (100/200/300 mg for SD 0.1/0.2/0.3 g). A negative error magnitude is
+  refused; negative absolute bounds (`kind: "ci"`) are legal positions and are
+  drawn, no longer skipped.
+- (c) error quantities are read from the joined row of the matched key, not from
+  the position in the error table's file; a shuffled, reversed or three-table
+  join now gives the SD that belongs to each category. `errors.source_id` may
+  name a separate error table joined on the same key. A duplicate or missing key
+  is refused, extra keys are reported as `join_extra_keys`.
+- (d) `series.unit` may only differ from the header unit with an authorised
+  `unit_conversion` whose factor equals the tabulated unit ratio; `unit: "g"` on
+  a column in mg is refused instead of relabelling the numbers.
+
+Validation gains an independent source-semantic gate (`SSG-00` to `SSG-04`),
+`BIND-04` (an error element's claimed centre and bounds must equal its series)
+and `ERR-LOG` (an error bar whose end reaches zero on a log axis forbids
+`complete`). All of them are core checks.
+
 ## Version 1.2.1
 
 Version 1.2.1 keeps 1.2.0 and adds: (a) the error-bar note is drawn on its own

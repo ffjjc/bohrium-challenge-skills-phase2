@@ -341,9 +341,16 @@ def _panel(doc, panel, dataspec, style, W, H, rows, cols):
             for i, v in enumerate(s["values"]):
                 lo_e = err["lower"][i] if i < len(err["lower"]) else None
                 up_e = err["upper"][i] if i < len(err["upper"]) else None
-                if v is None or lo_e is None or up_e is None or lo_e < 0 or up_e < 0:
+                if v is None or lo_e is None or up_e is None:
                     continue
-                y0v, y1v = (v - lo_e, v + up_e) if err.get("symmetric") else (lo_e, up_e)
+                if err.get("symmetric"):
+                    if lo_e < 0 or up_e < 0:
+                        continue
+                    y0v, y1v = v - lo_e, v + up_e
+                else:
+                    y0v, y1v = lo_e, up_e
+                if panel.get("log_y") and (y0v <= 0 or y1v <= 0):
+                    continue
                 cx = px(i) + off_px
                 gid = element_ids(pid, "errorbar", sid, i, kind="error")
                 doc.add('<g id="%s"><path d="M %.3f %.3f L %.3f %.3f" fill="none" stroke="#333333" '

@@ -22,6 +22,69 @@ class DataError(ValueError):
     pass
 
 
+# ----------------------------------------------------------------- units
+# A unit is parsed into a dimension vector and a scale factor. Only units that
+# can be parsed are compared numerically; anything else (au, %, fold) is a label.
+_UNITS = {
+    "kg": ((1, 0, 0, 0, 0), 1e3), "g": ((1, 0, 0, 0, 0), 1.0), "mg": ((1, 0, 0, 0, 0), 1e-3),
+    "ug": ((1, 0, 0, 0, 0), 1e-6), "ng": ((1, 0, 0, 0, 0), 1e-9), "pg": ((1, 0, 0, 0, 0), 1e-12),
+    "l": ((0, 1, 0, 0, 0), 1.0), "ml": ((0, 1, 0, 0, 0), 1e-3), "ul": ((0, 1, 0, 0, 0), 1e-6),
+    "nl": ((0, 1, 0, 0, 0), 1e-9), "pl": ((0, 1, 0, 0, 0), 1e-12),
+    "m": ((0, 0, 1, 0, 0), 1.0), "mm": ((0, 0, 1, 0, 0), 1e-3), "um": ((0, 0, 1, 0, 0), 1e-6),
+    "nm": ((0, 0, 1, 0, 0), 1e-9), "pm": ((0, 0, 1, 0, 0), 1e-12),
+    "mol": ((0, 0, 0, 1, 0), 1.0), "mmol": ((0, 0, 0, 1, 0), 1e-3),
+    "umol": ((0, 0, 0, 1, 0), 1e-6), "nmol": ((0, 0, 0, 1, 0), 1e-9),
+    "s": ((0, 0, 0, 0, 1), 1.0), "ms": ((0, 0, 0, 0, 1), 1e-3), "min": ((0, 0, 0, 0, 1), 60.0),
+    "h": ((0, 0, 0, 0, 1), 3600.0), "day": ((0, 0, 0, 0, 1), 86400.0),
+}
+
+
+def norm_unit(u):
+    """Normalise micro signs and spacing only; never changes the unit's meaning."""
+    if u is None:
+        return ""
+    s = str(u).strip().replace("\u00b5", "u").replace("\u03bc", "u")
+    s = s.replace("\u2212", "-").replace(" ", "")
+    return s
+
+
+def _unit_parts(u):
+    s = norm_unit(u)
+    if not s:
+        return None
+    if "/" in s:
+        num, den = s.split("/", 1)
+    else:
+        num, den = s, ""
+    out = []
+    for part, sign in ((num, 1), (den, -1)):
+        if not part:
+            continue
+        hit = _UNITS.get(part.lower())
+        if hit is None:
+            return None
+        dims, scale = hit
+        out.append((dims, scale ** sign))
+    if not out:
+        return None
+    dim = [0, 0, 0, 0, 0]
+    scale = 1.0
+    for dims, sc in out:
+        for k in range(5):
+            dim[k] += dims[k]
+        scale *= sc
+    return tuple(dim), scale
+
+
+def unit_ratio(src_unit, dst_unit):
+    """Factor that converts a value in src_unit to dst_unit, or None if unknown."""
+    a, b = _unit_parts(src_unit), _unit_parts(dst_unit)
+    if not a or not b or a[0] != b[0]:
+        return None
+    return a[1] / b[1]
+
+
+
 def _as_list(x):
     if x is None:
         return []
@@ -35,6 +98,14 @@ def _col_index(table, name):
     named = {split_unit(c)[0]: i for i, c in enumerate(table.columns)}
     if name in named:
         return named[name]
+    # the same column written with an equivalent unit spelling: "value (ug)" and
+    # "value (\u00b5g)" name one column, the micro sign is an alias of "u"
+    want_base, want_unit = split_unit(str(name))
+    if want_unit:
+        for i, c in enumerate(table.columns):
+            base, unit = split_unit(c)
+            if base == want_base and norm_unit(unit) == norm_unit(want_unit):
+                return i
     raise DataError("column not found: %r in %r" % (name, table.columns))
 
 
@@ -120,13 +191,76 @@ def _x_axis(primary, data_cfg, categories):
     return "categorical", raw, unit, x_column, anomalies
 
 
-def _build_errors(sid, scfg, tbl, values, unit, add_record, anomalies):
-    """Error block from the declared columns; magnitudes stay in source units."""
+def _error_unit_factor(sid, label, col_unit, centre_unit, ecfg, transforms, anomalies):
+    """Factor that converts an error column into the centre column's unit.
+
+    The unit is read from the error column's own header. A different unit is
+    refused unless the spec carries an authorised conversion with a reason and a
+    factor that agrees with the units where both can be parsed.
+    """
+    cu, mu = norm_unit(col_unit), norm_unit(centre_unit)
+    conv = ecfg.get("unit_conversion") or {}
+    if not cu:
+        if mu:
+            anomalies.append({"kind": "error_unit_missing", "series_id": sid,
+                              "detail": "%s column has no unit in its header; assumed %r like "
+                                        "the centre" % (label, centre_unit),
+                              "resolution": "assumed equal to the centre unit; not verified"})
+        return 1.0, None
+    if not mu:
+        anomalies.append({"kind": "centre_unit_missing", "series_id": sid,
+                          "detail": "centre column has no unit; %s column is %r" % (label, col_unit),
+                          "resolution": "error unit kept; no cross-unit comparison possible"})
+        return 1.0, col_unit
+    if cu == mu:
+        if conv:
+            raise DataError("series %s declares an error unit conversion but the centre and the "
+                            "%s column are both in %r" % (sid, label, centre_unit))
+        return 1.0, col_unit
+    if not conv:
+        raise DataError(
+            "series %s: the centre column is in %r but the %s column is in %r; the error would be "
+            "drawn in the wrong unit. Add errors.unit_conversion {authorized, reason, from, to, "
+            "factor}" % (sid, centre_unit, label, col_unit))
+    if not conv.get("authorized") or not conv.get("reason"):
+        raise DataError("series %s: converting the %s column from %r to %r needs authorized=true "
+                        "and a reason" % (sid, label, col_unit, centre_unit))
+    try:
+        f = float(conv.get("factor"))
+    except (TypeError, ValueError):
+        raise DataError("series %s: error unit conversion factor is not a number" % sid)
+    if not math.isfinite(f) or f <= 0:
+        raise DataError("series %s: error unit conversion factor must be positive and finite" % sid)
+    if conv.get("from") and norm_unit(conv["from"]) != cu:
+        raise DataError("series %s: error conversion starts from %r but the %s column is in %r"
+                        % (sid, conv["from"], label, col_unit))
+    if conv.get("to") and norm_unit(conv["to"]) != mu:
+        raise DataError("series %s: error conversion targets %r but the centre is in %r"
+                        % (sid, conv["to"], centre_unit))
+    ratio = unit_ratio(col_unit, centre_unit)
+    if ratio is not None and abs(f - ratio) > 1e-6 * max(abs(ratio), 1e-12):
+        raise DataError("series %s: factor %r does not convert %r to %r (expected %r)"
+                        % (sid, f, col_unit, centre_unit, ratio))
+    transforms.append({
+        "series_id": sid, "kind": "error_unit_scale", "column": label,
+        "from": col_unit, "to": centre_unit, "factor": f, "reason": conv["reason"],
+        "authorized": True, "dimension_checked": ratio is not None, "applies_to": ["error"],
+        "formula": "error_out = error_in * %r" % f,
+    })
+    return f, col_unit
+
+
+def _build_errors(sid, scfg, tbl, values, unit, add_record, anomalies, row_of, transforms):
+    """Error block in the centre's source unit, read at the joined source row.
+
+    row_of[i] is the row of the table that holds category i; centre, magnitude
+    and bounds all use it, so a joined table cannot pair a centre from one row
+    with an error from another.
+    """
     n = len(values)
     kind = "none"
     lower = [None] * n
     upper = [None] * n
-    magnitude = None
     ecfg = scfg.get("errors") or {}
     if not ecfg:
         return {"kind": "none", "symmetric": True, "lower": lower, "upper": upper}
@@ -141,56 +275,78 @@ def _build_errors(sid, scfg, tbl, values, unit, add_record, anomalies):
     if ecfg.get("lower_column") or ecfg.get("upper_column"):
         li = _col_index(tbl, ecfg["lower_column"]) if ecfg.get("lower_column") else None
         ui = _col_index(tbl, ecfg["upper_column"]) if ecfg.get("upper_column") else None
+        lsrc = split_unit(tbl.columns[li])[1] if li is not None else None
+        usrc = split_unit(tbl.columns[ui])[1] if ui is not None else None
+        lf, lsrc = (_error_unit_factor(sid, "lower", lsrc, unit, ecfg, transforms, anomalies)
+                    if li is not None else (1.0, None))
+        uf, usrc = (_error_unit_factor(sid, "upper", usrc, unit, ecfg, transforms, anomalies)
+                    if ui is not None else (1.0, None))
         bad = 0
-        for ri, row in enumerate(tbl.rows):
+        for i, ri in enumerate(row_of):
+            row = tbl.rows[ri]
             lv, ls = parse_number(row[li]) if li is not None else (None, "missing")
             uv, us = parse_number(row[ui]) if ui is not None else (None, "missing")
             if li is not None:
-                add_record(tbl, ri, li, row[li], lv, ls, unit, sid, "lower")
+                add_record(tbl, ri, li, row[li], lv, ls, lsrc, sid, "lower", cat_index=i)
             if ui is not None:
-                add_record(tbl, ri, ui, row[ui], uv, us, unit, sid, "upper")
+                add_record(tbl, ri, ui, row[ui], uv, us, usrc, sid, "upper", cat_index=i)
             if lv is None or uv is None:
                 bad += 1
-            lower[ri] = lv
-            upper[ri] = uv
+            lower[i] = None if lv is None else lv * lf
+            upper[i] = None if uv is None else uv * uf
         if bad:
             anomalies.append({"kind": "error_bounds_missing", "series_id": sid,
                               "count": bad,
                               "resolution": "points without both bounds are not drawn with errors"})
         return {"kind": kind, "symmetric": False, "lower": lower, "upper": upper,
-                "bounds_are_absolute": True}
+                "bounds_are_absolute": True, "unit": unit, "source_unit": lsrc or usrc}
 
     if ecfg.get("column"):
-        ci = _col_index(tbl, ecfg["column"])
-        mag, bad = [], 0
-        for ri, row in enumerate(tbl.rows):
-            ev, es = parse_number(row[ci])
-            add_record(tbl, ri, ci, row[ci], ev, es, unit, sid, kind)
-            if ev is None:
-                bad += 1
-            mag.append(ev)
         if kind == "range":
             anomalies.append({"kind": "range_needs_bounds", "series_id": sid,
                               "resolution": "range errors require lower_column/upper_column"})
             return {"kind": "range", "symmetric": False,
                     "lower": [None] * n, "upper": [None] * n}
+        ci = _col_index(tbl, ecfg["column"])
+        hdr_unit = split_unit(tbl.columns[ci])[1]
+        ef, esrc = _error_unit_factor(sid, "error", hdr_unit, unit, ecfg, transforms, anomalies)
+        mag, bad, negative = [], 0, []
+        for i, ri in enumerate(row_of):
+            row = tbl.rows[ri]
+            raw = row[ci] if ci < len(row) else ""
+            ev, es = parse_number(raw)
+            add_record(tbl, ri, ci, raw, ev, es, hdr_unit, sid, kind, cat_index=i)
+            if ev is None:
+                bad += 1
+            elif ev < 0:
+                negative.append(i)
+            mag.append(None if ev is None else ev * ef)
+        if negative:
+            raise DataError(
+                "series %s: error column %r holds negative magnitude(s) at position(s) %r; a "
+                "magnitude cannot be negative. Use lower_column/upper_column for absolute bounds"
+                % (sid, ecfg["column"], negative[:5]))
         if bad:
             anomalies.append({"kind": "error_magnitude_missing", "series_id": sid,
                               "count": bad})
         return {"kind": kind, "symmetric": True, "magnitude": mag,
-                "lower": list(mag), "upper": list(mag), "bounds_are_absolute": False}
+                "lower": list(mag), "upper": list(mag), "bounds_are_absolute": False,
+                "unit": unit, "source_unit": esrc}
 
     anomalies.append({"kind": "errors_declared_without_column", "series_id": sid,
                       "resolution": "no error bars"})
     return {"kind": kind, "symmetric": True, "lower": lower, "upper": upper}
 
 
-def _convert_unit(sid, scfg, values, errors, unit, rec_index, rids, transforms, anomalies):
+def _convert_unit(sid, scfg, values, errors, unit, rec_index, rids, transforms, anomalies,
+                  src_unit=None):
     """Scale the centre and every error quantity by the same factor.
 
     A multiplicative factor applies to a magnitude (sd, sem, ci width) and to an
     absolute bound alike; what differs is only whether the bound is a width or an
-    endpoint, and both are linear in the centre under a pure scale.
+    endpoint, and both are linear in the centre under a pure scale.  The source
+    unit is the one in the table header; a spec unit that differs from it without
+    a conversion never reaches this function.
     """
     conv = scfg.get("unit_conversion")
     if not conv:
@@ -206,12 +362,19 @@ def _convert_unit(sid, scfg, values, errors, unit, rec_index, rids, transforms, 
     if not math.isfinite(factor) or factor <= 0:
         raise DataError("unit conversion factor for series %s must be a positive finite number "
                         "(got %r); a zero or negative factor cannot preserve the data" % (sid, factor))
-    src_unit = conv.get("from") or unit
+    src_unit = src_unit if src_unit is not None else (conv.get("from") or unit)
     dst_unit = conv.get("to") or unit
-    if unit and src_unit and unit != src_unit:
+    if src_unit and conv.get("from") and norm_unit(conv["from"]) != norm_unit(src_unit):
         raise DataError(
             "series %s is in %r but the conversion starts from %r; refusing to guess which "
-            "is correct" % (sid, unit, src_unit))
+            "is correct" % (sid, src_unit, conv["from"]))
+    if unit and dst_unit and norm_unit(unit) != norm_unit(dst_unit):
+        raise DataError("series %s asks for unit %r but its conversion ends in %r"
+                        % (sid, unit, dst_unit))
+    ratio = unit_ratio(src_unit, dst_unit)
+    if ratio is not None and abs(factor - ratio) > 1e-6 * max(abs(ratio), 1e-12):
+        raise DataError("series %s: factor %r does not convert %r to %r (expected %r)"
+                        % (sid, factor, src_unit, dst_unit, ratio))
 
     new_values = [None if v is None else v * factor for v in values]
     new_errors = dict(errors)
@@ -224,6 +387,7 @@ def _convert_unit(sid, scfg, values, errors, unit, rec_index, rids, transforms, 
     else:
         new_errors["lower"] = [None if v is None else v * factor for v in errors.get("lower", [])]
         new_errors["upper"] = [None if v is None else v * factor for v in errors.get("upper", [])]
+    new_errors["unit"] = dst_unit
 
     for rid, v_old, v_new in zip(rids, values, new_values):
         rec = rec_index.get(rid)
@@ -231,13 +395,14 @@ def _convert_unit(sid, scfg, values, errors, unit, rec_index, rids, transforms, 
             continue
         if v_old is not None:
             rec["value_original"] = v_old
-            rec["unit_original"] = unit
+            rec["unit_original"] = src_unit
             rec["value"] = v_new
             rec["unit"] = dst_unit
             rec["conversion"] = {"factor": factor, "from": src_unit, "to": dst_unit}
     transforms.append({
         "series_id": sid, "kind": "unit_scale", "from": src_unit, "to": dst_unit,
         "factor": factor, "reason": conv["reason"], "authorized": True,
+        "dimension_checked": ratio is not None,
         "applies_to": (["centre", "error_magnitude"] if errors.get("symmetric")
                        else ["centre", "error_bounds"]),
         "formula": "value_out = value_in * %r" % factor,
@@ -254,6 +419,9 @@ def build_dataspec(tables, data_cfg):
         raise DataError("data.series is empty")
     primary_id = data_cfg.get("source_id")
     primary = tables.get(primary_id) if primary_id else None
+    if primary is None and primary_id:
+        raise DataError("the primary data source %r is not among the loaded sources %s"
+                        % (primary_id, sorted(tables)))
     if primary is None and len(tables) == 1:
         primary = list(tables.values())[0]
     if primary is None:
@@ -269,7 +437,7 @@ def build_dataspec(tables, data_cfg):
     records, rec_index = [], {}
 
     def add_record(tbl, row_i, col_i, raw, value, status, unit, series_id,
-                   uncertainty=None, join_key=None):
+                   uncertainty=None, join_key=None, cat_index=None):
         rid = "%s:r%d:c%d" % (tbl.source_id, row_i + 2, col_i + 1)
         if rid in rec_index:
             return rid
@@ -283,6 +451,8 @@ def build_dataspec(tables, data_cfg):
         }
         if join_key is not None:
             rec["join_key"] = join_key
+        if cat_index is not None:
+            rec["category_index"] = cat_index
         records.append(rec)
         rec_index[rid] = rec
         return rid
@@ -307,7 +477,12 @@ def build_dataspec(tables, data_cfg):
     for k, scfg in enumerate(series_cfg, 1):
         sid = scfg.get("series_id") or ("S%d" % k)
         src_id = scfg.get("source_id") or primary.source_id
-        tbl = tables.get(src_id, primary)
+        if src_id not in tables:
+            raise DataError(
+                "series %s names data source %r, which is not one of the loaded sources %s; "
+                "an explicitly named source is never replaced by another table"
+                % (sid, src_id, sorted(tables)))
+        tbl = tables[src_id]
         key_column = scfg.get("key_column") or default_key
         # the row behind category i: in the primary table it is row i, because the
         # categories were read from those rows in order. A dictionary keyed by the
@@ -349,15 +524,35 @@ def build_dataspec(tables, data_cfg):
 
         ci = _col_index(tbl, scfg.get("column"))
         _, header_unit = split_unit(tbl.columns[ci])
-        unit = scfg.get("unit") or header_unit
+        declared_unit = scfg.get("unit")
+        conv_cfg = scfg.get("unit_conversion") or {}
+        src_unit = header_unit
+        if declared_unit and header_unit and norm_unit(declared_unit) != norm_unit(header_unit) \
+                and not conv_cfg:
+            raise DataError(
+                "series %s: the column %r is in %r but the spec declares unit %r without an "
+                "authorised unit_conversion; relabelling a number is not a conversion"
+                % (sid, tbl.columns[ci], header_unit, declared_unit))
+        if conv_cfg and declared_unit and conv_cfg.get("to") \
+                and norm_unit(declared_unit) != norm_unit(conv_cfg["to"]):
+            raise DataError("series %s declares unit %r but its conversion ends in %r"
+                            % (sid, declared_unit, conv_cfg["to"]))
+        if declared_unit and not header_unit and not conv_cfg:
+            anomalies.append({"kind": "unit_declared_without_source_unit", "series_id": sid,
+                              "detail": "column %r carries no unit; spec unit %r kept as a label"
+                                        % (tbl.columns[ci], declared_unit),
+                              "resolution": "the stated unit cannot be verified against the table"})
+        # the unit of the delivered numbers: the conversion target when a conversion
+        # is declared, otherwise the spec unit, otherwise the header unit
+        unit = (conv_cfg.get("to") if conv_cfg else None) or declared_unit or header_unit
         values, rids = [], []
         for i, cat in enumerate(categories):
             ri = row_of[i]
             row = tbl.rows[ri]
             raw = row[ci] if ci < len(row) else ""
             val, status = parse_number(raw)
-            rids.append(add_record(tbl, ri, ci, raw, val, status, unit, sid,
-                                   join_key=(cat if joined else None)))
+            rids.append(add_record(tbl, ri, ci, raw, val, status, src_unit, sid,
+                                   join_key=(cat if joined else None), cat_index=i))
             values.append(val)
             if status == "nonnumeric":
                 anomalies.append({"kind": "nonnumeric_cell", "record_id": rids[-1],
@@ -367,21 +562,42 @@ def build_dataspec(tables, data_cfg):
             anomalies.append({"kind": "series_all_missing", "series_id": sid,
                               "resolution": "series kept but not rendered"})
 
-        errors = _build_errors(sid, scfg, tbl, values, unit, add_record, anomalies)
+        esrc = (scfg.get("errors") or {}).get("source_id")
+        etbl, erow = tbl, row_of
+        if esrc and esrc != src_id:
+            # the uncertainty may live in another table; it is then joined on the
+            # same key and must resolve every category
+            if esrc not in tables:
+                raise DataError("series %s: errors name data source %r, which is not loaded (%s)"
+                                % (sid, esrc, sorted(tables)))
+            etbl = tables[esrc]
+            ekey = (scfg.get("errors") or {}).get("key_column") or key_column
+            if not ekey:
+                raise DataError("series %s: errors come from %r and need a join key" % (sid, esrc))
+            eidx, edups, _ = _key_index(etbl, ekey)
+            if edups:
+                raise DataError("series %s: error join key %r repeats in %s: %r"
+                                % (sid, ekey, esrc, sorted(edups)[:5]))
+            emissing = [c for c in categories if c not in eidx]
+            if emissing:
+                raise DataError("series %s: error keys %r are absent from %s"
+                                % (sid, emissing[:5], esrc))
+            erow = [eidx[c] for c in categories]
+            join_log.append({"source_id": esrc, "key_column": ekey, "role": "errors",
+                             "method": "explicit_key", "n_matched": len(categories),
+                             "n_extra": len([k for k in eidx if k not in set(categories)])})
+        errors = _build_errors(sid, scfg, etbl, values, src_unit, add_record, anomalies, erow,
+                               transforms)
         values, errors, unit = _convert_unit(sid, scfg, values, errors, unit,
-                                             rec_index, rids, transforms, anomalies)
-
-        neg = [i for i, v in enumerate(values)
-               if v is not None and errors["lower"][i] is not None
-               and (errors["lower"][i] < 0 or errors["upper"][i] < 0)]
-        if neg:
-            anomalies.append({"kind": "negative_error_bounds", "series_id": sid,
-                              "indices": neg,
-                              "resolution": "rendered as given; bounds are not clipped"})
+                                             rec_index, rids, transforms, anomalies,
+                                             src_unit=src_unit)
 
         out_series.append({
             "series_id": sid, "label": scfg.get("label") or split_unit(tbl.columns[ci])[0],
-            "unit": unit, "values": values, "errors": errors, "record_ids": rids,
+            "unit": unit, "source_unit": src_unit, "display_unit": unit,
+            "unit_source": ("spec+conversion" if scfg.get("unit_conversion") else
+                            ("spec" if declared_unit else ("header" if header_unit else None))),
+            "values": values, "errors": errors, "record_ids": rids,
             "color": scfg.get("color"), "mark": scfg.get("mark"),
             "statistic": scfg.get("statistic", "raw"), "source_id": src_id,
             "joined_by": key_column if tbl is not primary else None,
