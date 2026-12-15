@@ -1,0 +1,20 @@
+{
+  "schema": "sciworkflow/symbol-library/v1",
+  "note": "Schematic symbols, not engineering drawings. A symbol is chosen only when the material names that class of component.",
+  "symbols": {
+    "tank": {"zh": "储罐", "usable_when": ["储罐", "罐", "槽", "tank", "reservoir"]},
+    "vessel": {"zh": "容器", "usable_when": ["容器", "瓶", "vessel", "flask"]},
+    "pump": {"zh": "泵", "usable_when": ["泵", "pump"]},
+    "valve": {"zh": "阀", "usable_when": ["阀", "valve"]},
+    "reactor": {"zh": "反应器", "usable_when": ["反应器", "反应釜", "reactor"]},
+    "filter": {"zh": "过滤单元", "usable_when": ["过滤", "滤器", "filter"]},
+    "sensor": {"zh": "传感器", "usable_when": ["传感器", "电极", "探头", "sensor", "probe"]},
+    "controller": {"zh": "控制器", "usable_when": ["控制器", "控制柜", "controller"]},
+    "heat": {"zh": "热源/换热", "usable_when": ["加热", "换热", "冷却", "heater", "heat exchanger"]},
+    "sample": {"zh": "样品容器", "usable_when": ["样品", "取样", "sample"]},
+    "step": {"zh": "操作步骤", "usable_when": ["步骤", "step"]},
+    "milestone": {"zh": "里程碑", "usable_when": ["里程碑", "milestone"]},
+    "generic": {"zh": "未分类", "usable_when": ["unknown", "未说明", "其他"]}
+  },
+  "policy": "Never add internal structure to a component the material leaves unspecified; use the generic symbol and keep the given name."
+}

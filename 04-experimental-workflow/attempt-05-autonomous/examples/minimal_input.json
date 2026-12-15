@@ -1,0 +1,56 @@
+{
+  "_disclaimer": "Self-built example. Not an official case format and not an official output contract.",
+  "case": {
+    "case_id": "EXAMPLE-001",
+    "task": "根据方法段落画出装置连接图，交付可编辑源文件与导出件。",
+    "materials": ["method.md"],
+    "output_contract": {
+      "type": "object",
+      "properties": {
+        "case_id": {"type": "string"},
+        "status": {"type": "string"},
+        "figure_svg": {"type": "string"},
+        "preview_png": {"type": "string"},
+        "export_pdf": {"type": "string"},
+        "evidence": {"type": "array"},
+        "uncertainty": {"type": "array"}
+      },
+      "required": ["case_id", "status", "figure_svg", "preview_png", "export_pdf"]
+    }
+  },
+  "material": [
+    "# 示例方法段落",
+    "储液罐 T-01 容积 2 L。",
+    "计量泵 P-01 自 T-01 出口抽取料液，经阀 V-01 送入反应器 R-01。",
+    "反应器 R-01 出口进入样品瓶 B-01。"
+  ],
+  "semantic_spec": {
+    "case_id": "EXAMPLE-001",
+    "diagram_type": "apparatus",
+    "title": "示例装置",
+    "entities": [
+      {"id": "E1", "name": "储液罐 T-01", "category": "tank", "params": {"容积": "2 L"}, "evidence": ["method.md#L2"]},
+      {"id": "E2", "name": "计量泵 P-01", "category": "pump", "evidence": ["method.md#L3"]},
+      {"id": "E3", "name": "阀 V-01", "category": "valve", "evidence": ["method.md#L3"]},
+      {"id": "E4", "name": "反应器 R-01", "category": "reactor", "evidence": ["method.md#L3"]},
+      {"id": "E5", "name": "样品瓶 B-01", "category": "sample", "evidence": ["method.md#L4"]}
+    ],
+    "ports": [
+      {"id": "P1", "entity": "E1", "name": "出口", "role": "out", "evidence": ["method.md#L2"]},
+      {"id": "P2", "entity": "E2", "name": "入口", "role": "in", "evidence": ["method.md#L3"]},
+      {"id": "P3", "entity": "E2", "name": "出口", "role": "out", "evidence": ["method.md#L3"]},
+      {"id": "P4", "entity": "E3", "name": "入口", "role": "in", "evidence": ["method.md#L3"]},
+      {"id": "P5", "entity": "E3", "name": "出口", "role": "out", "evidence": ["method.md#L3"]},
+      {"id": "P6", "entity": "E4", "name": "入口", "role": "in", "evidence": ["method.md#L3"]},
+      {"id": "P7", "entity": "E4", "name": "出口", "role": "out", "evidence": ["method.md#L4"]},
+      {"id": "P8", "entity": "E5", "name": "入口", "role": "in", "evidence": ["method.md#L4"]}
+    ],
+    "relations": [
+      {"id": "R1", "type": "material_flow", "from": "P1", "to": "P2", "direction": "forward", "label": "料液", "evidence": ["method.md#L3"], "support": "supported", "support_basis": "原文写明 P-01 自 T-01 出口抽取料液"},
+      {"id": "R2", "type": "material_flow", "from": "P3", "to": "P4", "direction": "forward", "evidence": ["method.md#L3"], "support": "supported", "support_basis": "原文写明经 V-01 送入 R-01"},
+      {"id": "R3", "type": "material_flow", "from": "P5", "to": "P6", "direction": "forward", "evidence": ["method.md#L3"], "support": "supported", "support_basis": "原文写明经 V-01 送入 R-01"},
+      {"id": "R4", "type": "material_flow", "from": "P7", "to": "P8", "direction": "forward", "label": "产物", "evidence": ["method.md#L4"], "support": "supported", "support_basis": "原文写明出口进入样品瓶"}
+    ],
+    "uncertainties": [{"id": "U1", "subject": "R4", "note": "原文未说明样品瓶是否密闭取样"}]
+  }
+}

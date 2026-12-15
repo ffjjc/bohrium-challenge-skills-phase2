@@ -1,0 +1,167 @@
+{
+  "schema": "sciworkflow/semantic-rules/v1",
+  "note": "Internal engineering vocabulary. Not an official result schema.",
+  "relation_types": {
+    "material_flow": {
+      "directed": true,
+      "zh": "物料流",
+      "requires_evidence": true
+    },
+    "energy_flow": {
+      "directed": true,
+      "zh": "能量流",
+      "requires_evidence": true
+    },
+    "signal_flow": {
+      "directed": true,
+      "zh": "信号流",
+      "requires_evidence": true
+    },
+    "assembly": {
+      "directed": false,
+      "zh": "装配关系",
+      "requires_evidence": true
+    },
+    "spatial_relation": {
+      "directed": false,
+      "zh": "空间关系",
+      "requires_evidence": true
+    },
+    "temporal_order": {
+      "directed": true,
+      "zh": "先后顺序",
+      "requires_evidence": true
+    },
+    "dependency": {
+      "directed": true,
+      "zh": "依赖关系",
+      "requires_evidence": true
+    },
+    "conditional_branch": {
+      "directed": true,
+      "zh": "条件分支",
+      "requires_evidence": true
+    },
+    "feedback": {
+      "directed": true,
+      "zh": "反馈",
+      "requires_evidence": true
+    },
+    "recycle": {
+      "directed": true,
+      "zh": "回流",
+      "requires_evidence": true
+    },
+    "undirected_connection": {
+      "directed": false,
+      "zh": "无向连接",
+      "requires_evidence": true
+    },
+    "unknown": {
+      "directed": false,
+      "zh": "未定关系",
+      "requires_evidence": false
+    }
+  },
+  "entity_categories": {
+    "vessel": "储罐/容器",
+    "tank": "储罐",
+    "pump": "泵",
+    "valve": "阀",
+    "reactor": "反应器",
+    "filter": "过滤单元",
+    "sensor": "传感器",
+    "controller": "控制器",
+    "heat": "热源/换热",
+    "sample": "样品容器",
+    "meter": "计量/仪表",
+    "step": "操作步骤",
+    "phase": "研究阶段",
+    "milestone": "里程碑",
+    "deliverable": "阶段产出",
+    "generic": "未分类部件"
+  },
+  "support_states": {
+    "supported": "模型给出显式判断并写明依据，且证据存在",
+    "ambiguous": "证据存在但支持关系需语义复核",
+    "unsupported": "无证据、证据缺失或证据与关系无关联",
+    "conflict": "材料之间存在冲突，已在 uncertainties 中登记"
+  },
+  "prohibitions": [
+    "不得把装配或空间邻接一律解释为有向物料流",
+    "不得为补齐图面而新增无证据的接口、连接、步骤或数值",
+    "不得用布局结果反推科学关系",
+    "不得删除有证据支持的关系以换取视觉整洁"
+  ],
+  "semantic_constraints": {
+    "parallel_tasks": "同一句并列描述的研究任务（如结构表征与催化性能测试）不得转为顺序依赖；二者之间不建立有向关系，除非原文另有明确的先后或输入输出表述。",
+    "stage_level_order": "阶段级顺序声明（如阶段一的产出是阶段二的输入）只用于连接阶段里程碑与相邻阶段任务；不得由阶段顺序推导阶段内任意节点之间的依赖。",
+    "relation_endpoints": "关系的方向、条件与类型必须有来源支持；引用已有 SVG 对象作为证据时，对象存在本身不等于两端成立，只有对象就是端点本体、带显式连接属性，或连接线几何确实搭到两端对象时才认定该端被覆盖。",
+    "instrument_display": "材料只说某仪表显示某系统参数而未说明取压/取样位置时，只保留仪表及其显示参数与不确定性说明，不补造具体接口或连接对象。",
+    "inferred_relations": "推断得到的关系与原文明确支持的关系分别记录（support 与 support_basis 写明依据）；依据不足时停在 ambiguous，不自动升级为 supported。"
+  },
+  "review_policy": {
+    "schema": "sciworkflow/relation-review-policy/v2",
+    "two_rounds": [
+      "round 1: extract candidate entities/params/ports/relations/steps/stages from the material",
+      "round 2: check each relation against its cited sentences for subject/predicate/object/from/to/direction/condition/values and units"
+    ],
+    "verdicts": [
+      "supported",
+      "ambiguous",
+      "conflict",
+      "unsupported"
+    ],
+    "record_fields": [
+      "relation",
+      "subject",
+      "predicate",
+      "object",
+      "from",
+      "to",
+      "direction",
+      "condition",
+      "quotes",
+      "verdict",
+      "rationale"
+    ],
+    "separation": "relation_review.json is saved separately from topology_validation.json checks",
+    "program_checks": "both endpoints and stated condition must appear in cited quotes; explicit negation is conflict/unsupported; keyword coverage is not a full semantic proof",
+    "limitations": [
+      "no external LLM API",
+      "uncertain relations are marked ambiguous/unsupported and recorded in uncertainties"
+    ]
+  },
+  "contract_adaptation": {
+    "schema": "sciworkflow/contract-adaptation/v2",
+    "raw_contract_preserved": true,
+    "schema_subset": [
+      "type",
+      "required",
+      "enum",
+      "const",
+      "properties",
+      "items",
+      "additionalProperties",
+      "minItems",
+      "maxItems",
+      "minProperties",
+      "maxProperties",
+      "minLength",
+      "maxLength",
+      "pattern",
+      "minimum",
+      "maximum",
+      "exclusiveMinimum",
+      "exclusiveMaximum",
+      "multipleOf",
+      "uniqueItems"
+    ],
+    "unsupported_keywords_reported": true,
+    "empty_containers_are_present": true,
+    "null_only_when_allowed": true,
+    "no_forced_coercion": true,
+    "status_mapping": "semantic aliases allowed; failures never map to success; unexpressible contract vocabularies are reported as status_conflicts",
+    "file_references": "canonical paths inside the real output root, produced by the current run, real format checked; absolute/../symlink/stale refs rejected"
+  }
+}
