@@ -1,0 +1,81 @@
+{
+  "deck_title": "A treatment that lowered mortality in mice",
+  "claims": [
+    {
+      "claim_id": "E-method",
+      "stage": "method",
+      "tags": [
+        "method"
+      ],
+      "ruling": "keep",
+      "slide_title": "What was measured",
+      "slide_message": "In a randomised trial in mice, mortality and weight gain were recorded over four weeks.",
+      "bullets": [
+        "Randomised trial in mice",
+        "Four weeks of follow-up"
+      ],
+      "evidence": [
+        "S1-P1"
+      ],
+      "agent_review": "The cited paragraph states the trial was randomised in mice and weight gain was followed over four weeks.",
+      "qa_answer": "A randomised trial in mice with four weeks of follow-up."
+    },
+    {
+      "claim_id": "E-result",
+      "stage": "result",
+      "tags": [
+        "result"
+      ],
+      "ruling": "keep",
+      "slide_title": "Treatment reduced mortality from 20% to 10%",
+      "slide_message": "Treatment reduced mortality from 20% to 10% in mice (p < 0.05), and weight gain rose from 2 to 5 g.",
+      "bullets": [
+        "Mortality 20% to 10% (p < 0.05)",
+        "Weight gain 2 to 5 g"
+      ],
+      "evidence": [
+        "S1-P1"
+      ],
+      "agent_review": "The cited paragraph reports mortality 20% to 10% with p < 0.05 and weight gain 2 to 5 g.",
+      "qa_answer": "Mortality fell from 20% to 10% (p < 0.05); weight gain rose from 2 to 5 g.",
+      "conditions": "Randomised trial in mice, four weeks"
+    },
+    {
+      "claim_id": "E-biomarker",
+      "stage": "result",
+      "tags": [
+        "result"
+      ],
+      "ruling": "keep",
+      "slide_title": "Serum lactate fell from 4.2 to 2.1 mmol/L",
+      "slide_message": "Serum lactate fell from 4.2 to 2.1 mmol/L after treatment.",
+      "bullets": [
+        "4.2 to 2.1 mmol/L"
+      ],
+      "evidence": [
+        "S1-P2"
+      ],
+      "agent_review": "The cited paragraph reports serum lactate falling from 4.2 to 2.1 mmol/L after treatment.",
+      "qa_answer": "Lactate fell from 4.2 to 2.1 mmol/L."
+    },
+    {
+      "claim_id": "E-boundary",
+      "stage": "boundary",
+      "tags": [
+        "limitation"
+      ],
+      "ruling": "keep",
+      "slide_title": "Boundary: one strain, four weeks",
+      "slide_message": "The study used a single mouse strain and lasted four weeks, so the findings may not transfer to other strains or longer timescales.",
+      "bullets": [
+        "Single mouse strain",
+        "Four weeks"
+      ],
+      "evidence": [
+        "S1-P3"
+      ],
+      "agent_review": "The cited paragraph states a single mouse strain and four weeks, and that findings may not transfer.",
+      "qa_answer": "Single strain and four weeks; transfer to other strains or longer times is not established."
+    }
+  ]
+}

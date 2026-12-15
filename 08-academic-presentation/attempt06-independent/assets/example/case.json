@@ -1,0 +1,40 @@
+{
+  "case_id": "example-min",
+  "audience": "group meeting",
+  "goal": "three-minute update on the treatment effect",
+  "duration_min": 3,
+  "slide_count": 5,
+  "language": "en",
+  "materials": [
+    "materials/note.txt"
+  ],
+  "output_contract": {
+    "fields": {
+      "case_id": {
+        "type": "string",
+        "required": true
+      },
+      "status": {
+        "type": "string",
+        "required": true,
+        "enum": [
+          "success",
+          "partial",
+          "failed"
+        ]
+      },
+      "presentation": {
+        "type": "string",
+        "required": true
+      },
+      "rendered_preview": {
+        "type": "string",
+        "required": false
+      },
+      "evidence_map": {
+        "type": "string",
+        "required": true
+      }
+    }
+  }
+}
