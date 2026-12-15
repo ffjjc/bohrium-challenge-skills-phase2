@@ -224,6 +224,12 @@ def _shape_record(shape, slide_index):
         rec["text"] = tf.text
         rec["runs"] = _iter_runs(tf)
         rec["text_hash"] = sha_bytes(tf.text.encode("utf-8"))
+        # run-level formatting (font, size, colour, weight) so a style-only change on any
+        # object is visible to the diff, not only a text change
+        rec["style_hash"] = sha_bytes(json.dumps(
+            [{"p": r["para"], "r": r["run"], "b": r["bold"], "i": r["italic"], "s": r["size_pt"],
+              "n": r["name"], "c": r["color"]} for r in rec["runs"]],
+            sort_keys=True, ensure_ascii=False).encode("utf-8"))
         rec["autofit"] = str(getattr(tf, "auto_size", None))
         rec["word_wrap"] = getattr(tf, "word_wrap", None)
     if getattr(shape, "has_table", False):

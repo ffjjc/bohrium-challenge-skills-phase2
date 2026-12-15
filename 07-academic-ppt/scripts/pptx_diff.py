@@ -46,6 +46,8 @@ def diff_indexes(before, after):
             fields = []
             if bs.get("text_hash") != as_.get("text_hash"):
                 fields.append("text")
+            if bs.get("style_hash") != as_.get("style_hash"):
+                fields.append("style")
             for geo in ("left", "top", "width", "height", "rotation"):
                 if bs.get(geo) != as_.get(geo):
                     fields.append(geo)

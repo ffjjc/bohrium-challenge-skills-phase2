@@ -1,11 +1,11 @@
 {
   "schema": "scislideguard/package-manifest/v1",
   "version": "V1.0",
-  "created_at": "2026-12-15T19:13:48+0800",
+  "created_at": "2026-12-15T19:19:02+0800",
   "source": "D:\\玻尔第二次比赛工作区\\07-学术PPT生成与编辑\\03-Development\\submission",
   "frozen_at": "D:\\玻尔第二次比赛工作区\\07-学术PPT生成与编辑\\06-Submission-Versions\\V1.1",
   "file_count": 25,
-  "total_bytes": 237368,
+  "total_bytes": 237906,
   "largest_bytes": 27603,
   "limits": {
     "max_files": 50,
@@ -105,8 +105,8 @@
     },
     {
       "path": "scripts/pptx_diff.py",
-      "bytes": 7003,
-      "sha256": "2e5a4d98e1af70ccb2030c5a668a00d2b979702262507b01bb8c2f9e20b74bca",
+      "bytes": 7104,
+      "sha256": "2edd149b5d73464cb54c3eb62f946858c849698f154ede76959238a6594569f6",
       "ext": ".py"
     },
     {
@@ -123,8 +123,8 @@
     },
     {
       "path": "scripts/pptx_inspect.py",
-      "bytes": 15331,
-      "sha256": "1e9642d434a8a45d3d268c68dbed7b97902019f8a46f442f9066afbfab31a6e7",
+      "bytes": 15768,
+      "sha256": "d77e7eb89657f727fea2c295468d3dac7f0f1d0c3112049cfa77dde6ed95ba17",
       "ext": ".py"
     },
     {
