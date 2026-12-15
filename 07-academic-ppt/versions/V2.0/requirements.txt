@@ -1,0 +1,7 @@
+python-pptx==1.0.2
+lxml>=5.0
+PyMuPDF>=1.24
+Pillow>=10.0
+psutil>=5.9
+# Windows only: PowerPoint COM rendering (the code falls back to LibreOffice when absent)
+pywin32>=306; sys_platform == "win32"

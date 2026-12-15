@@ -1,0 +1,173 @@
+{
+  "schema": "scislideguard/package-manifest/v1",
+  "version": "V2.0",
+  "created_at": "2026-12-15T22:24:53+0800",
+  "source": "D:\\玻尔第二次比赛工作区\\07-学术PPT生成与编辑\\03-Development\\submission",
+  "frozen_at": "D:\\玻尔第二次比赛工作区\\07-学术PPT生成与编辑\\06-Submission-Versions\\V2.0",
+  "file_count": 26,
+  "total_bytes": 292304,
+  "largest_bytes": 34770,
+  "limits": {
+    "max_files": 50,
+    "max_file_bytes": 512000,
+    "max_total_bytes": 2097152
+  },
+  "files": [
+    {
+      "path": "GITHUB_URL.txt",
+      "bytes": 97,
+      "sha256": "313af701cb95989c64a86287accf9dee34fff58944a9d23552d322ab01114087",
+      "ext": ".txt"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1083,
+      "sha256": "39698bc523c81649c717518ec172ad1028e840c80b7254686f18de45d4917046",
+      "ext": ""
+    },
+    {
+      "path": "README.md",
+      "bytes": 4386,
+      "sha256": "5d1b32860a1f02763a03bb6347bb8c9b7d856e9d30fc34b29667785c9cc8dc34",
+      "ext": ".md"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 14189,
+      "sha256": "dab7ac8e7e69569b7e07c753bafab707a814b2e295ec9fd0191ccf0f92332d36",
+      "ext": ".md"
+    },
+    {
+      "path": "SUBMISSION.md",
+      "bytes": 3778,
+      "sha256": "debadbc8847ec860453c304d7d494548da6b8901455850026e3bec6b93536ae6",
+      "ext": ".md"
+    },
+    {
+      "path": "config/defaults.json",
+      "bytes": 2127,
+      "sha256": "8d90a6d4bbcd98ddef37628dd00ecf5a613c2c4fa66e1cbc9ec23e580d6b9459",
+      "ext": ".json"
+    },
+    {
+      "path": "examples/minimal-example.md",
+      "bytes": 2325,
+      "sha256": "d90b826faa66d4326780ca367b2fb183f7cf54fa234c4480d86d8d2f32105c05",
+      "ext": ".md"
+    },
+    {
+      "path": "reference/contract-handling.md",
+      "bytes": 4040,
+      "sha256": "702892cca6884a62bee02e74b3a0a47a184b1d601353c8ba401ce2c3e6ecf5cc",
+      "ext": ".md"
+    },
+    {
+      "path": "reference/editing-and-scope.md",
+      "bytes": 2577,
+      "sha256": "4801bb78cbd53d844d7e13162e692b724e8908564b7221b8e47375b011322c2f",
+      "ext": ".md"
+    },
+    {
+      "path": "reference/evidence-ledger.md",
+      "bytes": 2308,
+      "sha256": "e725f728c4230c62728feaf0c9c83c9719b04827f4d4bd0de263a59fc0f9187f",
+      "ext": ".md"
+    },
+    {
+      "path": "reference/layout-and-generation.md",
+      "bytes": 2664,
+      "sha256": "0565850cd406d8ca5ae105fc4cfddefe046928987324079e3f9054bf4e6fbd98",
+      "ext": ".md"
+    },
+    {
+      "path": "reference/validation-and-repair.md",
+      "bytes": 2894,
+      "sha256": "f7267a58f08e0ba5fa56f5b4cc8b9e3e82ae9b4b03299b615f98556b8b77f3e0",
+      "ext": ".md"
+    },
+    {
+      "path": "requirements.txt",
+      "bytes": 196,
+      "sha256": "29187bbfb6b12f9b3d9a0ae36963ff470b3125abc29fc4945d2eca5240999f70",
+      "ext": ".txt"
+    },
+    {
+      "path": "scripts/contract_adapter.py",
+      "bytes": 31662,
+      "sha256": "ed8a39f3f601874dd0ec92be575a827af736619011a911cb7a6ee662af4d160e",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/evidence_ledger.py",
+      "bytes": 21101,
+      "sha256": "7cbcfa6ce5bc8478a007f7e35f4cfe344020b97b61500e28c9e8c52ef365c1b2",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/planning_api.py",
+      "bytes": 13103,
+      "sha256": "57bea7910335b0328d912f5df7c8aa96d14787c7b695ab29bfd0519e4233b338",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/pptx_diff.py",
+      "bytes": 8139,
+      "sha256": "4a10a8bf964407a3d073b54d4db2e80674877e03ef6df94124124ada0f07c63f",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/pptx_edit.py",
+      "bytes": 9596,
+      "sha256": "ea47117eeeba65e238c145259511b09e1f4846b4320e5387d8b237ae15a561b2",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/pptx_generate.py",
+      "bytes": 21005,
+      "sha256": "17486d5ab7525988a3d658e9ce963293a03f55e28c6bbce15d0ad5ee2b645af3",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/pptx_inspect.py",
+      "bytes": 16228,
+      "sha256": "42547cd41146e2d4e32b60191a50e6ccb1077a1b5a8b3515d5dd015f4b5e0259",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/pptx_render.py",
+      "bytes": 18078,
+      "sha256": "e4347a20f7ac487c1144467b9d638d63cea85d849fe0e6dd8705cb1e585a7cac",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/run.py",
+      "bytes": 33670,
+      "sha256": "86240e917309382f77016d064620c2f800cda83db8513a4d311eb86b580a726d",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/runtime_probe.py",
+      "bytes": 6052,
+      "sha256": "64013683a3cd5daaa09d59b11daada739746f7f6c7d7e129689e938c4d8d2f17",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/slide_planner.py",
+      "bytes": 34770,
+      "sha256": "b1373a4b05210a179478c855773f7bd51b2cfae90ecf772f532a4ea41ef67b32",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/validate.py",
+      "bytes": 33205,
+      "sha256": "6036f479b56649e0750fc8988d187d98f6402481972587aeb0efdaa2781aa5ac",
+      "ext": ".py"
+    },
+    {
+      "path": "scripts/versioning.py",
+      "bytes": 3031,
+      "sha256": "c355f762a41db6ca8e92fec988c3e3355c5f3aa71ed74eee2d3d507c0cc41c7d",
+      "ext": ".py"
+    }
+  ]
+}
