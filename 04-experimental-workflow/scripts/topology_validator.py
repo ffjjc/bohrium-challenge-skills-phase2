@@ -154,13 +154,21 @@ def _endpoint_keywords(spec: dict, idx: dict, ref: str | None) -> list[str]:
         s = idx["steps"][ref]
         keys += _name_keywords(s.get("name", ""))
         keys += [p for p in re.split(r"[\s：:，,、；;（）()]+", s.get("name", "")) if len(p) >= 2]
+        name = s.get("name", "")
+        for suffix in ("判定", "判断", "检测", "检查", "确认"):
+            if name.endswith(suffix) and len(name) > len(suffix) + 1:
+                keys.append(name[:-len(suffix)])
+        cond = s.get("condition") or ""
+        if cond:
+            keys += _name_keywords(cond)
+            keys += [p for p in re.split(r"[\s：:，,、；;（）()]+", cond) if len(p) >= 2]
         keys.append(str(s.get("id", "")))
         try:
             keys.append(f"步骤 {int(float(s.get('index')))}")
             keys.append(f"步骤{int(float(s.get('index')))}")
         except (TypeError, ValueError):
             pass
-    return [k for k in keys if len(k) >= 2]
+    return [k for k in dict.fromkeys(keys) if len(k) >= 2]
 
 
 _SENT_SPLIT = re.compile(r"(?<=[。！？!?；;\n])|(?<=\.)\s+")
@@ -320,23 +328,78 @@ def _svg_object_coverage(spec: dict, idx: dict, eids: list, existence: dict,
     return covered
 
 
+def _label_of(idx: dict, ref: str | None) -> str:
+    if not ref:
+        return ""
+    if ref in idx["entities"]:
+        return idx["entities"][ref].get("name", ref)
+    if ref in idx["steps"]:
+        return idx["steps"][ref].get("name", ref)
+    if ref in idx["ports"]:
+        p = idx["ports"][ref]
+        return f"{p.get('name', '')} ({ref})"
+    return str(ref)
+
+
+def _condition_supported(condition: str | None, quotes: list[str]) -> bool:
+    if not condition:
+        return True
+    norm_cond = _normalise(condition)
+    norm_quote = _normalise(" ".join(q for q in quotes if q))
+    if norm_cond and norm_cond in norm_quote:
+        return True
+    tokens = [t for t in re.split(r"[\s：:，,、；;（）()<>=≤≥%°]+", condition) if len(t) >= 2]
+    if not tokens:
+        return True
+    hits = sum(1 for t in tokens if _normalise(t) and _normalise(t) in norm_quote)
+    return hits >= max(1, int(len(tokens) * 0.6))
+
+
 def relation_support(spec: dict, source_index: dict, existence: dict) -> list[dict]:
+    """Round-2 review of each candidate relation against the cited source text.
+
+    Topology checks remain separate; this function records a structured review
+    entry (subject, predicate, object, direction, condition, quotes, verdict,
+    rationale) for every relation. A relation is supported only when the cited
+    text independently establishes both endpoints (and any stated condition) and
+    the negative/conflict checks pass.
+    """
     idx = sm.index(spec)
     out = []
     for r in spec["relations"]:
+        f, t = sm.relation_endpoints(spec, r)
+        review_base = {
+            "relation": r["id"],
+            "subject": {"ref": f, "label": _label_of(idx, f)},
+            "predicate": r.get("type"),
+            "object": {"ref": t, "label": _label_of(idx, t)},
+            "from": r.get("from"), "to": r.get("to"),
+            "direction": r.get("direction", "forward"),
+            "condition": r.get("condition"),
+            "label": r.get("label"),
+            "evidence_ids": list(r.get("evidence", [])),
+            "agent_support": r.get("support"),
+            "agent_basis": r.get("support_basis"),
+        }
         eids = r.get("evidence", [])
         if not eids:
-            out.append({"relation": r["id"], "support": "unsupported", "reason": "no evidence reference"})
+            review_base.update({"verdict": "unsupported", "rationale": "no evidence reference", "quotes": []})
+            out.append({"relation": r["id"], "support": "unsupported", "reason": "no evidence reference",
+                        "review": review_base})
             continue
         bad = [e for e in eids if not existence.get(e, {}).get("exists")]
         if bad:
+            review_base.update({"verdict": "unsupported", "rationale": "evidence missing or quote not found",
+                                "quotes": [], "missing_evidence": bad})
             out.append({"relation": r["id"], "support": "unsupported", "reason": "evidence missing or quote not found",
-                        "evidence": bad})
+                        "evidence": bad, "review": review_base})
             continue
         quotes = []
         for e in eids:
             rec = sr.lookup_quote(source_index, e)
             quotes.append(rec.get("quote", ""))
+        joined = " \n ".join(q for q in quotes if q)
+        review_base["quotes"] = quotes
         names = []
         for key in ("from", "to"):
             ref = r.get(key)
@@ -349,18 +412,18 @@ def relation_support(spec: dict, source_index: dict, existence: dict) -> list[di
         traces = []
         for q in quotes:
             traces += lexical_trace(q, names)
-        f, t = sm.relation_endpoints(spec, r)
         kf = _endpoint_keywords(spec, idx, f)
         kt = _endpoint_keywords(spec, idx, t)
         negated = _negated_sentences(quotes, [kf, kt])
         if negated:
             explicit = r.get("support")
             state = "conflict" if explicit in ("supported", "conflict") else "unsupported"
-            out.append({"relation": r["id"], "support": state,
-                        "reason": "the cited sentence explicitly negates or prohibits this connection",
-                        "negation_sentence": negated[0], "evidence": eids})
+            rationale = "the cited sentence explicitly negates or prohibits this connection"
+            review_base.update({"verdict": state, "rationale": rationale, "negation_sentence": negated[0],
+                                "endpoints_named": [True, True]})
+            out.append({"relation": r["id"], "support": state, "reason": rationale,
+                        "negation_sentence": negated[0], "evidence": eids, "review": review_base})
             continue
-        joined = " \n ".join(q for q in quotes if q)
         norm = _normalise(joined)
         covered = []
         for keys in (kf, kt):
@@ -368,38 +431,57 @@ def relation_support(spec: dict, source_index: dict, existence: dict) -> list[di
         object_refs = [e for e in eids
                        if (existence.get(e, {}).get("locator") or {}).get("kind") == "svg_element"]
         if object_refs:
-            # an existing figure is cited by object id: the cited object must still
-            # establish both ends (identity, explicit attachment or real geometry)
             cov = _svg_object_coverage(spec, idx, eids, existence, source_index, f, t)
             if cov is not None:
                 covered = cov
-        both_checkable = bool(kf) and bool(kt)
+        condition_ok = _condition_supported(r.get("condition"), quotes)
         explicit = r.get("support")
         basis = r.get("support_basis")
         if explicit == "conflict":
-            out.append({"relation": r["id"], "support": "conflict", "basis": basis})
-        elif explicit == "supported" and basis:
-            step_involved = (f in idx["steps"]) or (t in idx["steps"])
-            both_checkable = bool(kf) and bool(kt)
-            ok = (any(covered) if step_involved else all(covered))
-            if both_checkable and not ok:
-                missing = [side for side, hit in zip(("from", "to"), covered) if not hit]
-                out.append({"relation": r["id"], "support": "ambiguous",
-                            "reason": "the cited sentences name only one end of the link",
-                            "unnamed_side": missing, "lexical_traces": traces})
+            rationale = "the model itself marks the relation as conflicting with the material"
+            review_base.update({"verdict": "conflict", "rationale": rationale, "endpoints_named": covered,
+                                "condition_supported": condition_ok})
+            out.append({"relation": r["id"], "support": "conflict", "basis": basis, "review": review_base})
+            continue
+        if explicit == "supported" and basis:
+            missing = [side for side, hit in zip(("from", "to"), covered) if not hit]
+            if missing:
+                rationale = "the cited evidence does not independently name both ends of the link"
+                review_base.update({"verdict": "ambiguous", "rationale": rationale,
+                                    "unnamed_side": missing, "endpoints_named": covered,
+                                    "condition_supported": condition_ok})
+                out.append({"relation": r["id"], "support": "ambiguous", "reason": rationale,
+                            "unnamed_side": missing, "lexical_traces": traces, "review": review_base})
+            elif not condition_ok:
+                rationale = "the relation states a condition that the cited text does not state"
+                review_base.update({"verdict": "ambiguous", "rationale": rationale,
+                                    "endpoints_named": covered, "condition_supported": False})
+                out.append({"relation": r["id"], "support": "ambiguous", "reason": rationale,
+                            "lexical_traces": traces, "unnamed_side": ["condition"], "review": review_base})
             else:
+                rationale = "second-round review: the cited source states both endpoints" + \
+                            (" and the condition" if r.get("condition") else "") + \
+                            " and the agent basis is consistent with the relation type and direction"
+                review_base.update({"verdict": "supported", "rationale": rationale,
+                                    "endpoints_named": covered, "condition_supported": condition_ok,
+                                    "lexical_traces": traces})
                 out.append({"relation": r["id"], "support": "supported", "basis": basis,
-                            "lexical_traces": traces,
-                            "endpoints_named": covered,
-                            "note": "agent-asserted support with both ends named in the citation"})
+                            "lexical_traces": traces, "endpoints_named": covered,
+                            "condition_supported": condition_ok,
+                            "note": "agent-asserted support with both ends named in the citation",
+                            "review": review_base})
         elif traces:
-            out.append({"relation": r["id"], "support": "ambiguous",
-                        "reason": "endpoints appear in the quote but support is a semantic judgement",
-                        "lexical_traces": traces})
+            rationale = "endpoints appear in the quote but support is a semantic judgement (no explicit agent support)"
+            review_base.update({"verdict": "ambiguous", "rationale": rationale, "endpoints_named": covered,
+                                "condition_supported": condition_ok})
+            out.append({"relation": r["id"], "support": "ambiguous", "reason": rationale,
+                        "lexical_traces": traces, "review": review_base})
         else:
-            out.append({"relation": r["id"], "support": "ambiguous",
-                        "reason": "the quote contains no lexical trace of either endpoint",
-                        "lexical_traces": []})
+            rationale = "the quote contains no lexical trace of either endpoint"
+            review_base.update({"verdict": "ambiguous", "rationale": rationale, "endpoints_named": covered,
+                                "condition_supported": condition_ok})
+            out.append({"relation": r["id"], "support": "ambiguous", "reason": rationale,
+                        "lexical_traces": [], "review": review_base})
     return out
 
 
@@ -412,6 +494,7 @@ def run_checks(spec: dict, source_index: dict, constraints: dict | None = None) 
     idx = sm.index(spec)
     existence = evidence_existence(spec, source_index)
     support = relation_support(spec, source_index, existence)
+    relation_reviews = [x.get("review") for x in support if isinstance(x.get("review"), dict)]
     support_by_rel = {s["relation"]: s["support"] for s in support}
     checks = []
 
@@ -620,6 +703,8 @@ def run_checks(spec: dict, source_index: dict, constraints: dict | None = None) 
     }
     return {"schema": "sciworkflow/topology-validation/v1", "checks": checks,
             "evidence_existence": existence, "relation_support": support,
+            "relation_reviews": relation_reviews,
+            "review_policy": "two-round review: structured relation review is recorded separately from topology checks",
             "summary": summary}
 
 

@@ -186,36 +186,94 @@ def _set_fill(el, color: str) -> dict:
 
 
 def _path_points(d: str):
-    """Very small path reader: only absolute M/L coordinate pairs are treated as endpoints."""
-    nums = re.findall(r"-?\d+(?:\.\d+)?", d or "")
+    """Only simple absolute M/L paths with two or more coordinate pairs are supported."""
+    d = (d or "").strip()
+    if not d or not re.fullmatch(r"[ML0-9eE\s.,+\-]+", d):
+        return None
+    if not d.upper().startswith("M"):
+        return None
+    if re.search(r"[^ML0-9eE\s.,+\-]", d, re.I):
+        return None
+    nums = re.findall(r"-?\d+(?:\.\d+)?", d)
+    if len(nums) < 4 or len(nums) % 2:
+        return None
     vals = [float(n) for n in nums]
-    pts = [(vals[i], vals[i + 1]) for i in range(0, len(vals) - 1, 2)]
-    return pts if pts and re.fullmatch(r"[MmLlHhVvZz0-9eE\s.,+\-]+", d or "") else None
+    return [(vals[i], vals[i + 1]) for i in range(0, len(vals), 2)]
 
 
 def _path_rewrite_first_last(d: str, pts):
+    """Rewrite only the first and last coordinate pairs of a simple absolute M/L path."""
     if not pts:
         return d
     nums = list(re.finditer(r"-?\d+(?:\.\d+)?", d or ""))
     if len(nums) < 4:
         return d
-    vals = [float(m.group(0)) for m in nums[:4]]
-    vals[0], vals[1] = pts[0]
-    vals[2], vals[3] = pts[1]
     out, idx = [], 0
     for i, m in enumerate(nums):
         out.append(d[idx:m.start()])
-        out.append(f"{round(vals[i], 2)}" if i < 4 else m.group(0))
+        if i == 0:
+            out.append(f"{round(pts[0][0], 2)}")
+        elif i == 1:
+            out.append(f"{round(pts[0][1], 2)}")
+        elif i == len(nums) - 2:
+            out.append(f"{round(pts[-1][0], 2)}")
+        elif i == len(nums) - 1:
+            out.append(f"{round(pts[-1][1], 2)}")
+        else:
+            out.append(m.group(0))
         idx = m.end()
     out.append(d[idx:])
     return "".join(out)
+
+
+def _ancestor_transforms(root, target_id: str) -> list[dict]:
+    """Ancestors (including the element) that carry a transform attribute."""
+    found = []
+
+    def walk(el, chain):
+        if el.get("id") == target_id or el.get("id") == "el":
+            pass
+        if el.get("id") == target_id:
+            for anc in chain + [el]:
+                tr = (anc.get("transform") or "").strip()
+                if tr:
+                    found.append({"id": anc.get("id") or "", "transform": tr})
+            return True
+        for child in list(el):
+            if walk(child, chain + [el]):
+                return True
+        return False
+
+    walk(root, [])
+    return found
+
+
+def _linked_text_ids(root, moved_id: str) -> list[str]:
+    """Text objects tied to a moved component by data-for/data-owner or id convention."""
+    out = []
+    for el in root.iter():
+        eid = el.get("id")
+        if not eid or eid == moved_id:
+            continue
+        if el.get("data-for") == moved_id or el.get("data-owner") == moved_id:
+            out.append(eid)
+            continue
+        if moved_id.startswith("body-"):
+            suffix = moved_id[len("body-"):]
+            if eid in (f"lbl-{suffix}", f"label-{suffix}", f"text-{suffix}", f"name-{suffix}"):
+                out.append(eid)
+        elif moved_id.endswith("-body"):
+            suffix = moved_id[:-len("-body")]
+            if eid in (f"{suffix}-lbl", f"{suffix}-label", f"{suffix}-text", f"{suffix}-name"):
+                out.append(eid)
+    return out
 
 
 def edit_svg(src: str, dst: str, ops: list[dict], original_copy: str | None = None) -> dict:
     scan = safety_scan(src)
     report = {"schema": "sciworkflow/edit-report/v1", "source": src, "output": dst,
               "safety": scan, "operations": [], "status": "failed", "warnings": [],
-              "connectors": {"updated": [], "conflicts": []}}
+              "limitations": [], "connectors": {"updated": [], "conflicts": []}}
     if not scan["safe"]:
         report["status"] = "refused"
         report["reason"] = "unsafe SVG input (script / event handler / embedded content / external reference / DTD); refused"
@@ -272,6 +330,9 @@ def edit_svg(src: str, dst: str, ops: list[dict], original_copy: str | None = No
                     report["operations"].append(rec)
                     safety_refused = True
                     continue
+                bbox0 = _bbox(el)
+                if bbox0:
+                    rec["bbox"] = [round(v, 2) for v in bbox0]
                 rec["before"] = el.get("fill")
                 finfo = _set_fill(el, color)
                 rec["after"] = el.get("fill")
@@ -321,22 +382,45 @@ def edit_svg(src: str, dst: str, ops: list[dict], original_copy: str | None = No
             elif kind == "translate":
                 dx, dy = float(op.get("dx", 0)), float(op.get("dy", 0))
                 bbox = _bbox(el)
+                anc_tf = _ancestor_transforms(root, target)
+                linked_ids = _linked_text_ids(root, target)
+                linked_done = []
+                for lid in linked_ids:
+                    lel = before.get(lid)
+                    if lel is None:
+                        continue
+                    lold = lel.get("transform")
+                    lel.set("transform", f"translate({dx},{dy})" + (f" {lold}" if lold else ""))
+                    linked_done.append(lid)
+                    touched.add(lid)
                 old = el.get("transform")
                 el.set("transform", f"translate({dx},{dy})" + (f" {old}" if old else ""))
                 rec["before"] = old
                 rec["after"] = el.get("transform")
                 rec["applied"] = True
+                if linked_done:
+                    rec["linked_text"] = linked_done
                 if bbox and (dx or dy):
-                    # shift attached connectors by looking at the coordinate space before the move:
-                    # endpoints inside the *unmoved* bbox are the ones that were attached.
-                    shift = _shift_connectors_for_move(root, target, bbox, dx, dy)
-                    rec["connector_updates"] = shift["updated"]
-                    if shift["conflicts"]:
-                        report["connectors"]["conflicts"].extend(shift["conflicts"])
-                    for u in shift["updated"]:
-                        report["connectors"]["updated"].append(u)
-                        if u.get("id"):
-                            related.add(u["id"])
+                    if anc_tf:
+                        lim = {"id": target, "reason": "object is inside a transformed group; "
+                               "connector endpoints were not shifted automatically (matrix/transform not resolved)",
+                               "transforms": anc_tf}
+                        report.setdefault("limitations", []).append(lim)
+                        rec["limitation"] = lim["reason"]
+                    else:
+                        # shift attached connectors by looking at the coordinate space before the move:
+                        # endpoints inside the *unmoved* bbox are the ones that were attached.
+                        shift = _shift_connectors_for_move(root, target, bbox, dx, dy)
+                        rec["connector_updates"] = shift["updated"]
+                        if shift.get("limitations"):
+                            for lim in shift["limitations"]:
+                                report.setdefault("limitations", []).append(lim)
+                        if shift["conflicts"]:
+                            report["connectors"]["conflicts"].extend(shift["conflicts"])
+                        for u in shift["updated"]:
+                            report["connectors"]["updated"].append(u)
+                            if u.get("id"):
+                                related.add(u["id"])
             else:
                 rec["reason"] = f"unsupported op {kind}"
         except Exception as exc:
@@ -424,6 +508,9 @@ def edit_svg(src: str, dst: str, ops: list[dict], original_copy: str | None = No
     elif not connector_ok:
         report["status"] = "partial"
         report["warnings"].append("a connector attached to a moved object could not be updated")
+    elif report.get("limitations"):
+        report["status"] = "partial"
+        report["warnings"].append("edit applied with reported geometry limitations; see limitations[]")
     else:
         report["status"] = "ok"
     if removed:
@@ -435,7 +522,7 @@ def edit_svg(src: str, dst: str, ops: list[dict], original_copy: str | None = No
 
 def _shift_connectors_for_move(root, moved_id: str, bbox, dx: float, dy: float) -> dict:
     """Shift connectors attached to `moved_id` using endpoints inside its pre-move bbox."""
-    updated, conflicts = [], []
+    updated, conflicts, limitations = [], [], []
     done_targets = set()
     moved_element = None
     for el in root.iter():
@@ -509,6 +596,7 @@ def _shift_connectors_for_move(root, moved_id: str, bbox, dx: float, dy: float) 
                 pts = _path_points(target.get("d", ""))
                 if not pts:
                     if explicit or gexplicit:
+                        limitations.append({"id": cid, "reason": "complex/relative path syntax is not supported for automatic endpoint shift"})
                         conflicts.append({"id": cid, "reason": "path syntax not supported for endpoint shift"})
                     continue
                 h1, h2 = _inside(pts[0], bbox), _inside(pts[-1], bbox)
@@ -525,11 +613,16 @@ def _shift_connectors_for_move(root, moved_id: str, bbox, dx: float, dy: float) 
                 rec.update({"updated": True, "ends": [e for e, h in (("start", h1), ("end", h2)) if h]})
             if rec.get("updated"):
                 updated.append(rec)
-    return {"updated": updated, "conflicts": conflicts}
+    return {"updated": updated, "conflicts": conflicts, "limitations": limitations}
 
 
-def compare_renders(before_png: str, after_png: str) -> dict:
-    """Pixel-level comparison of the before/after renders (no claim beyond measurement)."""
+def compare_renders(before_png: str, after_png: str, region=None) -> dict:
+    """Pixel-level comparison of the before/after renders.
+
+    region is an optional fractional box (x0, y0, x1, y1) in 0..1 image
+    coordinates; when given, changes inside and outside the target region are
+    reported separately so a colour edit is not accepted from unrelated pixels.
+    """
     try:
         from PIL import Image, ImageChops
     except Exception as exc:
@@ -540,11 +633,40 @@ def compare_renders(before_png: str, after_png: str) -> dict:
             b = b.convert("RGB")
             if a.size != b.size:
                 b = b.resize(a.size)
+            w, h = a.size
             diff = ImageChops.difference(a, b).convert("L")
-            px = list(diff.getdata())
-            changed = sum(1 for v in px if v > 12)
-            return {"ok": True, "size": list(a.size), "changed_pixels": changed,
-                    "changed_ratio": round(changed / (len(px) or 1), 5)}
+            if region is None:
+                px = list(diff.getdata())
+                changed = sum(1 for v in px if v > 12)
+                return {"ok": True, "size": [w, h], "changed_pixels": changed,
+                        "changed_ratio": round(changed / (len(px) or 1), 5)}
+            x0 = max(0, min(w - 1, int(round(region[0] * w))))
+            y0 = max(0, min(h - 1, int(round(region[1] * h))))
+            x1 = max(x0 + 1, min(w, int(round(region[2] * w))))
+            y1 = max(y0 + 1, min(h, int(round(region[3] * h))))
+            data = list(diff.getdata())
+            inside_total = inside_changed = outside_total = outside_changed = 0
+            for yy in range(h):
+                row = yy * w
+                for xx in range(w):
+                    v = data[row + xx]
+                    if x0 <= xx < x1 and y0 <= yy < y1:
+                        inside_total += 1
+                        if v > 12:
+                            inside_changed += 1
+                    else:
+                        outside_total += 1
+                        if v > 12:
+                            outside_changed += 1
+            changed = inside_changed + outside_changed
+            return {"ok": True, "size": [w, h], "changed_pixels": changed,
+                    "changed_ratio": round(changed / (len(data) or 1), 5),
+                    "region": {"frac": [round(v, 4) for v in region], "pixel_box": [x0, y0, x1, y1],
+                               "inside_pixels": inside_total, "inside_changed": inside_changed,
+                               "inside_changed_ratio": round(inside_changed / (inside_total or 1), 5),
+                               "outside_pixels": outside_total, "outside_changed": outside_changed,
+                               "outside_changed_ratio": round(outside_changed / (outside_total or 1), 5),
+                               "confirmed": inside_changed > 0}}
     except Exception as exc:
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
 

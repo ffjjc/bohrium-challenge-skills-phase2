@@ -56,24 +56,28 @@ def _symbol(node: dict, style: dict) -> str:
     fill, stroke = BOX_FILL, BOX_STROKE
     if node["kind"] == "step":
         fill, stroke = STEP_FILL, STEP_STROKE
+        if node.get("decision"):
+            fill, stroke = "#fff4dd", "#b45309"
+    elif node.get("category") == "deliverable":
+        fill, stroke = "#eaf4fb", "#3f6f9c"
     body = []
     if sym in ("tank", "vessel"):
         body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="10" ry="10" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>')
         body.append(f'<path d="M {x} {y + 14} Q {cx} {y - 2} {x + w} {y + 14}" fill="none" stroke="{stroke}" stroke-width="1.1"/>')
     elif sym == "pump":
-        r = min(w, h) / 2 - 6
+        r = min(10.0, h / 2 - 8)
         body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>')
-        body.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{stroke}" stroke-width="1.4"/>')
-        body.append(f'<path d="M {cx - r * 0.55} {cy - r * 0.5} L {cx + r * 0.6} {cy} L {cx - r * 0.55} {cy + r * 0.5} z" fill="{stroke}"/>')
+        body.append(f'<circle cx="{x + 20}" cy="{cy}" r="{r}" fill="none" stroke="{stroke}" stroke-width="1.4"/>')
+        body.append(f'<path d="M {x + 20 - r * 0.5} {cy - r * 0.45} L {x + 20 + r * 0.55} {cy} L {x + 20 - r * 0.5} {cy + r * 0.45} z" fill="{stroke}"/>')
     elif sym == "valve":
         body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>')
-        body.append(f'<path d="M {x + 10} {cy - 10} L {cx} {cy} L {x + 10} {cy + 10} z M {x + w - 10} {cy - 10} L {cx} {cy} L {x + w - 10} {cy + 10} z" fill="none" stroke="{stroke}" stroke-width="1.4"/>')
+        body.append(f'<path d="M {x + 10} {cy - 8} L {x + 21} {cy} L {x + 10} {cy + 8} z M {x + 32} {cy - 8} L {x + 21} {cy} L {x + 32} {cy + 8} z" fill="none" stroke="{stroke}" stroke-width="1.3"/>')
     elif sym == "reactor":
         body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="1.8"/>')
         body.append(f'<rect x="{x + 8}" y="{y + 8}" width="{w - 16}" height="{h - 16}" rx="6" fill="none" stroke="{stroke}" stroke-width="1" stroke-dasharray="4 3"/>')
     elif sym == "sensor":
         body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>')
-        body.append(f'<circle cx="{x + 22}" cy="{cy}" r="9" fill="none" stroke="{stroke}" stroke-width="1.4"/>')
+        body.append(f'<circle cx="{x + 19}" cy="{cy}" r="8" fill="none" stroke="{stroke}" stroke-width="1.4"/>')
     elif sym == "heat":
         body.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1.6"/>')
         body.append(f'<path d="M {x + 16} {y + h - 14} q 8 -10 16 0 q 8 10 16 0 q 8 -10 16 0" fill="none" stroke="{stroke}" stroke-width="1.3"/>')
@@ -87,7 +91,8 @@ def _symbol(node: dict, style: dict) -> str:
     return "\n      ".join(body)
 
 
-def _text_block(node: dict, text_x: float, anchor: str = "middle", fill: str = INK) -> str:
+def _text_block(node: dict, text_x: float, anchor: str = "middle", fill: str = INK,
+                bold_first: bool = False) -> str:
     lines = _wrap(node.get("label", ""), node["w"], node.get("font", 12))
     size = node.get("font", 12)
     plines = node.get("param_lines") or []
@@ -96,8 +101,10 @@ def _text_block(node: dict, text_x: float, anchor: str = "middle", fill: str = I
     start_y = node["y"] + node["h"] / 2 - total_h / 2 + size
     out = []
     for i, line in enumerate(lines):
-        out.append(f'<text x="{text_x}" y="{round(start_y + i * (size + 3), 1)}" '
-                   f'font-family="{FONT_STACK}" font-size="{size}" fill="{fill}" '
+        weight = ' font-weight="600"' if (bold_first and i == 0) else ''
+        cls = ' class="object-label"' if (bold_first and i == 0) else ''
+        out.append(f'<text{cls} x="{text_x}" y="{round(start_y + i * (size + 3), 1)}" '
+                   f'font-family="{FONT_STACK}" font-size="{size}" fill="{fill}"{weight} '
                    f'text-anchor="{anchor}" xml:space="preserve">{esc(line)}</text>')
     if plines:
         py = start_y + len(lines) * (size + 3)
@@ -133,8 +140,12 @@ def render(layout: dict) -> str:
         for g in layout["groups"]:
             out.append(f'    <g id="grp-{esc(g["id"])}" data-gkind="{esc(g.get("kind", "stage"))}">')
             out.append(f'      <rect x="{g["x"]}" y="{g["y"]}" width="{g["w"]}" height="{g["h"]}" rx="10" '
-                       f'fill="#fbfbfd" stroke="#c9cfe0" stroke-width="1" stroke-dasharray="6 4"/>')
-            out.append(f'      <text x="{g["x"] + 10}" y="{g["y"] + 16}" font-size="11" fill="{MUTED}">{esc(g.get("name", g["id"]))}</text>')
+                       f'fill="#fbfcfe" stroke="#c9cfe0" stroke-width="1" stroke-dasharray="6 4"/>')
+            band_h = min(24.0, max(0.0, g["h"] - 4))
+            out.append(f'      <rect x="{g["x"] + 1}" y="{g["y"] + 1}" width="{round(g["w"] - 2, 1)}" height="{round(band_h, 1)}" '
+                       f'rx="9" fill="#e8eef7" fill-opacity="0.9"/>')
+            out.append(f'      <text class="group-title" x="{g["x"] + 12}" y="{round(g["y"] + 17, 1)}" '
+                       f'font-size="13" font-weight="700" fill="#22344f">{esc(g.get("name", g["id"]))}</text>')
             out.append('    </g>')
         out.append('  </g>')
 
@@ -159,14 +170,26 @@ def render(layout: dict) -> str:
     # entities
     out.append('  <g id="layer-entities">')
     for n in layout["nodes"]:
-        out.append(f'    <g id="ent-{esc(n["id"])}" data-etype="{esc(n.get("category", ""))}" data-kind="{esc(n["kind"])}">')
+        dec = ' data-decision="true"' if n.get("decision") else ''
+        out.append(f'    <g id="ent-{esc(n["id"])}" data-etype="{esc(n.get("category", ""))}" data-kind="{esc(n["kind"])}"{dec}>')
         out.append("      " + _symbol(n, {}))
         if n["kind"] == "step":
-            out.append(f'      <circle cx="{n["x"] + 16}" cy="{n["y"] + 16}" r="11" fill="#ffffff" stroke="{STEP_STROKE}" stroke-width="1.2"/>')
-        if n.get("symbol") == "sensor":
-            out.append("      " + _text_block({**n, "label": n.get("label", "")}, n["x"] + n["w"] / 2 + 10))
+            import re as _re2
+            _mnum = _re2.match(r"^(\d+(?:\.\d+)?)", str(n.get("label", "")))
+            num = _mnum.group(1) if _mnum else ""
+            fill_num = "#b45309" if n.get("decision") else STEP_STROKE
+            out.append(f'      <circle cx="{n["x"] + 16}" cy="{n["y"] + 16}" r="11" fill="#ffffff" stroke="{fill_num}" stroke-width="1.4"/>')
+            out.append(f'      <text x="{n["x"] + 16}" y="{n["y"] + 20}" font-size="10" fill="{fill_num}" text-anchor="middle">{esc(num)}</text>')
+        if n["kind"] == "step":
+            import re as _re
+            clean_label = _re.sub(r"^\d+(?:\.\d+)?\.\s*", "", n.get("label", ""))
+            out.append("      " + _text_block({**n, "label": clean_label}, n["x"] + n["w"] / 2, bold_first=True))
+        elif n.get("symbol") in ("sensor", "pump", "valve"):
+            inner_w = max(60.0, n["w"] - 38)
+            tx = n["x"] + 34 + inner_w / 2
+            out.append("      " + _text_block({**n, "label": n.get("label", ""), "w": inner_w}, tx, bold_first=True))
         else:
-            out.append("      " + _text_block(n, n["x"] + n["w"] / 2))
+            out.append("      " + _text_block(n, n["x"] + n["w"] / 2, bold_first=True))
         out.append('    </g>')
     out.append('  </g>')
 
@@ -181,7 +204,9 @@ def render(layout: dict) -> str:
     if legend:
         top = h - le.LEGEND_ROW * len(legend) - 18
         out.append('  <g id="layer-legend">')
-        out.append(f'    <text id="legend-title" x="{le.MARGIN}" y="{top - 6}" font-size="12" font-weight="600" fill="{INK}">图例</text>')
+        out.append(f'    <rect x="{le.MARGIN - 10}" y="{top - 22}" width="168" height="{le.LEGEND_ROW * len(legend) + 28}" '
+                   f'rx="6" fill="#ffffff" stroke="#d3d9e4" stroke-width="1"/>')
+        out.append(f'    <text id="legend-title" class="legend-title" x="{le.MARGIN}" y="{top - 6}" font-size="12" font-weight="700" fill="{INK}">图例</text>')
         for i, item in enumerate(legend):
             y = top + i * le.LEGEND_ROW
             dash = f' stroke-dasharray="{item["dash"]}"' if item.get("dash") else ""

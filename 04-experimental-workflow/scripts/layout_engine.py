@@ -19,6 +19,7 @@ import semantic_model as sm  # noqa: E402
 
 ENTITY_W, ENTITY_H = 156, 66
 STEP_W, STEP_H = 178, 56
+STEP_GAP = 46
 PHASE_PAD = 26
 COL_GAP, ROW_GAP = 96, 54
 MARGIN = 40
@@ -488,7 +489,7 @@ def _layout_workflow(spec: dict, style: dict, issues: list) -> dict:
         if br not in branch_cols:
             branch_cols[br] = 0 if br == "main" else len(branch_cols)
         col = branch_cols[br]
-        x = x0 + col * (STEP_W + 76)
+        x = x0 + col * (STEP_W + STEP_GAP)
         y = row_y[row_of[s["id"]]]
         it = info[s["id"]]
         h = it["h"]
@@ -496,6 +497,8 @@ def _layout_workflow(spec: dict, style: dict, issues: list) -> dict:
                       "symbol": "step", "x": round(x, 1), "y": round(y, 1),
                       "w": STEP_W, "h": round(h, 1), "group": s.get("branch"), "font": LABEL_FONT,
                       "terminal": bool(s.get("terminate")),
+                      "decision": bool(s.get("condition")) or (len(s.get("next") or []) > 1),
+                      "branch": bool(s.get("branch")),
                       "params": it["params"], "param_label": format_params(it["params"]),
                       "param_lines": it["plines"], "param_font": PARAM_FONT})
         ports.append({"id": f"{s['id']}:in", "entity": s["id"], "side": "top",
@@ -503,7 +506,7 @@ def _layout_workflow(spec: dict, style: dict, issues: list) -> dict:
         ports.append({"id": f"{s['id']}:out", "entity": s["id"], "side": "bottom",
                       "x": round(x + STEP_W / 2, 1), "y": round(y + h, 1), "label": ""})
     edges = _route_edges(spec, nodes, ports, orientation="tb")
-    width = x0 * 2 + max(1, len(branch_cols)) * (STEP_W + 76) + 20
+    width = x0 + max(1, len(branch_cols)) * (STEP_W + STEP_GAP) - STEP_GAP + MARGIN + 18
     height = cursor + MARGIN
     groups = _group_boxes(spec, nodes)
     return {"nodes": nodes, "ports": ports, "edges": edges, "groups": groups,
@@ -614,6 +617,21 @@ def _route_edges(spec: dict, nodes: list, ports: list, orientation: str,
                 cands.append([[x1, y1], [lane_x, y1], [lane_x, y2], [x2, y2]])
             for lane_y in (top_lane, bottom_lane):
                 cands.append([[x1, y1], [x1, lane_y], [x2, lane_y], [x2, y2]])
+            # approach a box side through a short stub outside its column so the
+            # vertical run cannot graze other boxes stacked in the same column
+            tgt = next((o for o in obstacles if o["id"] == key[1]), None)
+            if tgt is not None:
+                off = 0
+                if abs(x2 - tgt["x"]) < 1:
+                    off = -16
+                elif abs(x2 - (tgt["x"] + tgt["w"])) < 1:
+                    off = 16
+                if off:
+                    for pts in list(cands):
+                        if len(pts) >= 3 and abs(pts[-1][0] - pts[-2][0]) < 1:
+                            ly = pts[-2][1]
+                            cands.append([[pts[0][0], pts[0][1]], [pts[0][0], ly],
+                                          [x2 + off, ly], [x2 + off, y2], [x2, y2]])
             # double-lane routes: leave sideways, travel along an outer lane, come back
             for lane_x in (left_lane, right_lane):
                 for lane_y in (top_lane, bottom_lane):

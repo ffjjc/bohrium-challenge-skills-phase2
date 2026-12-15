@@ -122,9 +122,12 @@ def interpret_contract(contract) -> dict:
             fields = []
             for name, spec in contract["properties"].items():
                 spec = spec if isinstance(spec, dict) else {}
-                fields.append({"name": name, "type": _norm_type(spec.get("type", "any")),
-                               "required": name in req, "schema": spec,
-                               "enum": spec.get("enum") if isinstance(spec.get("enum"), list) else None})
+                fld = {"name": name, "type": _norm_type(spec.get("type", "any")),
+                       "required": name in req, "schema": spec,
+                       "enum": spec.get("enum") if isinstance(spec.get("enum"), list) else None}
+                if "const" in spec:
+                    fld["const"] = spec["const"]
+                fields.append(fld)
             model.update(form="json_schema", fields=fields, required=req, machine_readable=True,
                          schema=contract)
             return model
@@ -141,12 +144,23 @@ def interpret_contract(contract) -> dict:
                         if not name:
                             continue
                         nested = item.get("schema") if isinstance(item.get("schema"), dict) else None
-                        if nested is None and (isinstance(item.get("properties"), dict) or isinstance(item.get("items"), dict)):
-                            nested = {k: v for k, v in item.items() if k in ("type", "properties", "required", "items", "enum")}
-                        fields.append({"name": name, "type": _norm_type(item.get("type", "any")),
-                                       "required": bool(item.get("required", True)),
-                                       "schema": nested,
-                                       "enum": item.get("enum") if isinstance(item.get("enum"), list) else None})
+                        if nested is None and (isinstance(item.get("properties"), dict) or isinstance(item.get("items"), dict) or isinstance(item.get("additionalProperties"), (dict, bool))):
+                            nested = {k: v for k, v in item.items() if k in (
+                                "type", "properties", "required", "items", "enum", "const", "additionalProperties",
+                                "minItems", "maxItems", "minProperties", "maxProperties", "minLength", "maxLength",
+                                "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")}
+                        fld = {"name": name, "type": _norm_type(item.get("type", "any")),
+                               "required": bool(item.get("required", True)),
+                               "schema": nested,
+                               "enum": item.get("enum") if isinstance(item.get("enum"), list) else None}
+                        if "const" in item:
+                            fld["const"] = item["const"]
+                        for ck in ("minItems", "maxItems", "minProperties", "maxProperties", "minLength",
+                                   "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum",
+                                   "exclusiveMaximum", "multipleOf", "uniqueItems", "additionalProperties"):
+                            if ck in item:
+                                fld[ck] = item[ck]
+                        fields.append(fld)
                         if item.get("required", True):
                             req.append(name)
                 if fields:
@@ -155,15 +169,47 @@ def interpret_contract(contract) -> dict:
                         model["schema"] = contract["schema"]
                     return model
         if all(isinstance(v, (dict, str)) for v in contract.values()) and contract:
-            fields = [{"name": k, "type": _norm_type(v.get("type", "any") if isinstance(v, dict) else "string"),
+            fields = []
+            for k, v in contract.items():
+                fld = {"name": k, "type": _type_from_spec_value(v),
                        "required": True, "schema": v if isinstance(v, dict) else None,
                        "enum": v.get("enum") if isinstance(v, dict) and isinstance(v.get("enum"), list) else None}
-                      for k, v in contract.items()]
+                if isinstance(v, str) and v.strip().lower().endswith("[]"):
+                    fld["schema"] = {"type": "array", "items": {"type": _type_from_spec_value(v.strip()[:-2])}}
+                if isinstance(v, dict) and "const" in v:
+                    fld["const"] = v["const"]
+                fields.append(fld)
             model.update(form="property_map", fields=fields, required=[f["name"] for f in fields],
                          machine_readable=True)
             return model
     model["notes"].append("unrecognised contract shape; preserved raw and treated as partial")
     return model
+
+
+def _type_from_spec_value(v):
+    """Property-map values may be a type name ("string", "array", "string[]") or a schema object."""
+    if isinstance(v, dict):
+        return _norm_type(v.get("type", "any"))
+    s = str(v).strip().lower()
+    if s.endswith("[]"):
+        return "array"
+    if s in ("string", "str", "text"):
+        return "string"
+    if s in ("array", "list", "[]"):
+        return "array"
+    if s in ("object", "dict", "map"):
+        return "object"
+    if s in ("integer", "int"):
+        return "integer"
+    if s in ("number", "float", "double"):
+        return "number"
+    if s in ("boolean", "bool"):
+        return "boolean"
+    if s in ("null", "none"):
+        return "null"
+    if s in ("any", ""):
+        return "any"
+    return "string"
 
 
 def safe_join(base: str, rel: str) -> tuple[str | None, str | None]:

@@ -99,5 +99,69 @@
     "relation_endpoints": "关系的方向、条件与类型必须有来源支持；引用已有 SVG 对象作为证据时，对象存在本身不等于两端成立，只有对象就是端点本体、带显式连接属性，或连接线几何确实搭到两端对象时才认定该端被覆盖。",
     "instrument_display": "材料只说某仪表显示某系统参数而未说明取压/取样位置时，只保留仪表及其显示参数与不确定性说明，不补造具体接口或连接对象。",
     "inferred_relations": "推断得到的关系与原文明确支持的关系分别记录（support 与 support_basis 写明依据）；依据不足时停在 ambiguous，不自动升级为 supported。"
+  },
+  "review_policy": {
+    "schema": "sciworkflow/relation-review-policy/v2",
+    "two_rounds": [
+      "round 1: extract candidate entities/params/ports/relations/steps/stages from the material",
+      "round 2: check each relation against its cited sentences for subject/predicate/object/from/to/direction/condition/values and units"
+    ],
+    "verdicts": [
+      "supported",
+      "ambiguous",
+      "conflict",
+      "unsupported"
+    ],
+    "record_fields": [
+      "relation",
+      "subject",
+      "predicate",
+      "object",
+      "from",
+      "to",
+      "direction",
+      "condition",
+      "quotes",
+      "verdict",
+      "rationale"
+    ],
+    "separation": "relation_review.json is saved separately from topology_validation.json checks",
+    "program_checks": "both endpoints and stated condition must appear in cited quotes; explicit negation is conflict/unsupported; keyword coverage is not a full semantic proof",
+    "limitations": [
+      "no external LLM API",
+      "uncertain relations are marked ambiguous/unsupported and recorded in uncertainties"
+    ]
+  },
+  "contract_adaptation": {
+    "schema": "sciworkflow/contract-adaptation/v2",
+    "raw_contract_preserved": true,
+    "schema_subset": [
+      "type",
+      "required",
+      "enum",
+      "const",
+      "properties",
+      "items",
+      "additionalProperties",
+      "minItems",
+      "maxItems",
+      "minProperties",
+      "maxProperties",
+      "minLength",
+      "maxLength",
+      "pattern",
+      "minimum",
+      "maximum",
+      "exclusiveMinimum",
+      "exclusiveMaximum",
+      "multipleOf",
+      "uniqueItems"
+    ],
+    "unsupported_keywords_reported": true,
+    "empty_containers_are_present": true,
+    "null_only_when_allowed": true,
+    "no_forced_coercion": true,
+    "status_mapping": "semantic aliases allowed; failures never map to success; unexpressible contract vocabularies are reported as status_conflicts",
+    "file_references": "canonical paths inside the real output root, produced by the current run, real format checked; absolute/../symlink/stale refs rejected"
   }
 }

@@ -69,11 +69,63 @@ class Clock:
         return rec
 
 
+def _file_sig(root: str) -> dict:
+    out = {}
+    import hashlib
+    for dp, _d, fns in os.walk(root):
+        for fn in fns:
+            fp = os.path.join(dp, fn)
+            rel = os.path.relpath(fp, root).replace(os.sep, "/")
+            try:
+                st = os.stat(fp)
+                h = hashlib.sha256(open(fp, "rb").read()).hexdigest()
+                out[rel] = (st.st_size, st.st_mtime_ns, h)
+            except OSError:
+                continue
+    return out
+
+
+def _clean_previous_outputs(out_dir: str) -> list[str]:
+    """Remove files listed by a previous SciWorkflow run manifest in this directory.
+
+    Only files recorded in that manifest and located inside out_dir are removed, so a
+    reused output directory cannot pass old figures off as current run artifacts.
+    """
+    removed = []
+    man_path = os.path.join(out_dir, "run_manifest.json")
+    if not os.path.isfile(man_path):
+        return removed
+    try:
+        with open(man_path, "r", encoding="utf-8") as fh:
+            prev = json.load(fh)
+        files = prev.get("files") if isinstance(prev, dict) else None
+        if not isinstance(files, dict):
+            return removed
+        base = os.path.realpath(os.path.abspath(out_dir))
+        for rel in files:
+            rel_norm = str(rel).replace("\\", "/")
+            if rel_norm.startswith("/") or ".." in rel_norm.split("/") or ":" in rel_norm:
+                continue
+            fp = os.path.join(out_dir, rel_norm)
+            real = os.path.realpath(fp)
+            if os.path.commonpath([base, real]) != base:
+                continue
+            if os.path.isfile(fp) and not os.path.islink(fp):
+                os.remove(fp)
+                removed.append(rel_norm)
+        os.remove(man_path)
+    except Exception:
+        pass
+    return removed
+
+
 def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | None,
         budget: float, edit_ops: str | None = None, expect_labels: bool = True,
         env_report_path: str | None = None, contract_fields: str | None = None,
-        agent_elapsed: float = 0.0) -> dict:
+        agent_elapsed: float = 0.0, field_map_path: str | None = None) -> dict:
     os.makedirs(out_dir, exist_ok=True)
+    cleaned_previous = _clean_previous_outputs(out_dir)
+    before_sig = _file_sig(out_dir)
     budget_original = float(budget)
     effective_budget = max(1.0, budget_original - max(0.0, float(agent_elapsed or 0.0)))
     clock = Clock(effective_budget)
@@ -82,12 +134,51 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
                "budget_seconds_original": budget_original,
                "agent_elapsed_seconds": max(0.0, float(agent_elapsed or 0.0)),
                "budget_rule": "script time budget = task budget minus time already spent by the agent",
-               "model_requests_by_scripts": 0, "status": "running", "events": []}
+               "model_requests_by_scripts": 0, "status": "running", "events": [],
+               "cleaned_previous_outputs": cleaned_previous,
+               "preexisting_files": sorted(before_sig.keys())}
 
+    runtime["run_id"] = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{os.getpid()}"
     state = {"adapt": None, "spec": None, "artifacts": {}, "evidence_path": None,
              "validation_path": None, "changes_path": None, "uncertainties": [],
              "notes": [], "validation": None, "render": None, "layout": None,
-             "change_log": None}
+             "change_log": None, "field_map": None}
+
+    def _produced_now() -> set:
+        cur = _file_sig(out_dir)
+        out = set()
+        for rel, sig in cur.items():
+            if rel in ("run_manifest.json",):
+                continue
+            old_sig = before_sig.get(rel)
+            if old_sig is None or old_sig != sig:
+                out.add(rel)
+        return out
+
+    def _contract_status_value(result, validation):
+        if result.get("status") is not None:
+            return result.get("status")
+        for f in validation.get("fields", []):
+            if f.get("role") in ("status", "result_status") and f.get("filled"):
+                return result.get(f.get("name"))
+        return None
+
+    def _finish(contract, facts, write=True):
+        return output_validator.finalize(contract, facts, out_dir, write=write,
+                                         produced=_produced_now(),
+                                         field_map=state.get("field_map"))
+
+    def _write_run_manifest(status: str):
+        cur = _file_sig(out_dir)
+        produced = _produced_now()
+        files = {rel: {"bytes": sig[0], "sha256": sig[2]}
+                 for rel, sig in sorted(cur.items())
+                 if rel in produced and rel not in ("run_manifest.json",)}
+        man = {"schema": "sciworkflow/run-manifest/v1", "run_id": runtime.get("run_id"),
+               "status": status, "files": files,
+               "preexisting": sorted(before_sig.keys()),
+               "cleaned_previous_outputs": cleaned_previous}
+        _dump(os.path.join(out_dir, "run_manifest.json"), man)
 
     def _facts(status: str) -> dict:
         spec = state["spec"] or {}
@@ -118,17 +209,16 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
         """Leave a real partial result.json plus the runtime log (D09)."""
         state["notes"].append(f"run stopped as {status}: {reason}")
         facts = _facts(status)
-        result, out_validation = output_validator.finalize(_contract(), facts, out_dir)
-        if result.get("status") != status:
-            result["status"] = status if status in output_validator.STATUS_VALUES else "partial"
-            _dump(os.path.join(out_dir, "result.json"), result)
+        result, out_validation = _finish(_contract(), facts, write=True)
         _dump(os.path.join(out_dir, "output_validation.json"), out_validation)
         runtime.update({"status": status, "reason": reason,
                         "seconds_total": round(time.time() - clock.start, 3), "stages": clock.stages,
                         "budget_left_seconds": round(clock.left(), 3),
                         "result_verdict": out_validation.get("verdict"),
+                        "final_status": _contract_status_value(result, out_validation),
                         "partial_artifacts": sorted(state["artifacts"].keys())})
         _dump(os.path.join(out_dir, "runtime_log.json"), runtime)
+        _write_run_manifest(status)
         return runtime
 
     # 1 environment
@@ -162,6 +252,21 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
                 adapt.setdefault("warnings", []).append("output contract mapped by the agent from free text")
         except Exception as exc:
             adapt.setdefault("warnings", []).append(f"contract mapping could not be loaded: {type(exc).__name__}: {exc}")
+    if field_map_path and os.path.isfile(field_map_path):
+        try:
+            with open(field_map_path, "r", encoding="utf-8") as fh:
+                fm = json.load(fh)
+            mapping = fm.get("mapping") if isinstance(fm, dict) and isinstance(fm.get("mapping"), dict) else fm
+            if isinstance(mapping, dict) and mapping:
+                state["field_map"] = mapping
+                adapt["field_map"] = {"source": "agent-supplied semantic field map", "mapping": mapping,
+                                      "note": fm.get("note") if isinstance(fm, dict) else None}
+                _dump(os.path.join(out_dir, "field_map.json"),
+                      {"mapping": mapping, "note": adapt["field_map"]["note"]})
+            else:
+                adapt.setdefault("warnings", []).append("field map file did not contain a mapping object")
+        except Exception as exc:
+            adapt.setdefault("warnings", []).append(f"field map could not be loaded: {type(exc).__name__}: {exc}")
     _dump(os.path.join(out_dir, "case_adapter.json"), adapt)
     clock.stage("case_adapter", t, {"status": adapt.get("status"),
                                     "materials": len(adapt["materials"]["resolved"])})
@@ -227,6 +332,10 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
     state["validation"] = validation
     state["validation_path"] = "topology_validation.json"
     _dump(os.path.join(out_dir, "topology_validation.json"), validation)
+    _dump(os.path.join(out_dir, "relation_review.json"),
+          {"schema": "sciworkflow/relation-review/v1",
+           "policy": validation.get("review_policy"),
+           "reviews": validation.get("relation_reviews", [])})
     clock.stage("topology_validation", t, validation["summary"])
 
     # 6 layout + svg
@@ -295,16 +404,46 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
             except Exception as exc:
                 edit_report.setdefault("warnings", []).append(f"render after edit failed: {exc}")
             if os.path.isfile(before_png) and os.path.isfile(after_png):
-                edit_report["render_diff"] = source_editor.compare_renders(before_png, after_png)
+                region = None
+                if style_change_expected:
+                    try:
+                        import xml.etree.ElementTree as _ET
+                        _root = _ET.parse(edited).getroot()
+                        _w = float(str(_root.get("width", "")).replace("px", "") or 0)
+                        _h = float(str(_root.get("height", "")).replace("px", "") or 0)
+                        _bb = None
+                        for _o in edit_report.get("operations", []):
+                            if _o.get("bbox"):
+                                _bb = _o["bbox"]
+                                break
+                        if _w > 0 and _h > 0 and _bb and len(_bb) == 4:
+                            region = [max(0.0, _bb[0] / _w), max(0.0, _bb[1] / _h),
+                                      min(1.0, _bb[2] / _w), min(1.0, _bb[3] / _h)]
+                    except Exception:
+                        region = None
+                edit_report["render_diff"] = source_editor.compare_renders(before_png, after_png, region=region)
                 if style_change_expected:
                     changed = (edit_report["render_diff"] or {}).get("changed_pixels") or 0
-                    style_change_confirmed = bool(changed > 0)
-                    edit_report["render_effect"] = {"expected_change": True,
-                                                    "changed_pixels": changed,
-                                                    "confirmed": style_change_confirmed}
+                    reg = (edit_report["render_diff"] or {}).get("region")
+                    if reg is not None:
+                        style_change_confirmed = bool(reg.get("inside_changed", 0) > 0 and
+                                                      reg.get("outside_changed_ratio", 0) <= 0.05)
+                        edit_report["render_effect"] = {
+                            "expected_change": True, "changed_pixels": changed,
+                            "inside_changed": reg.get("inside_changed"),
+                            "inside_changed_ratio": reg.get("inside_changed_ratio"),
+                            "outside_changed_ratio": reg.get("outside_changed_ratio"),
+                            "target_region": reg.get("pixel_box"),
+                            "confirmed": style_change_confirmed}
+                    else:
+                        style_change_confirmed = bool(changed > 0)
+                        edit_report["render_effect"] = {"expected_change": True,
+                                                        "changed_pixels": changed,
+                                                        "target_region": None,
+                                                        "confirmed": style_change_confirmed}
                     if not style_change_confirmed:
                         edit_report.setdefault("warnings", []).append(
-                            "a colour/style change was requested but the real render did not change")
+                            "a colour/style change was requested but the target region did not change as expected")
                 _dump(os.path.join(out_dir, "edit_report.json"), edit_report)
             # the edited figure becomes the primary deliverable for an edit case
             if edit_report.get("status") in ("ok", "partial"):
@@ -354,8 +493,7 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
     if review_pending:
         notes.append(f"{review_pending} relation(s) need semantic review (ambiguous/unsupported/conflict)")
     state["notes"] = notes
-    provisional_result, provisional_val = output_validator.finalize(_contract(), _facts("success"),
-                                                                    out_dir, write=False)
+    provisional_result, provisional_val = _finish(_contract(), _facts("success"), write=False)
 
     # overall status decision
     if validation["summary"]["verdict"] == "fail":
@@ -385,15 +523,14 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
     else:
         overall = "success"
 
-    # D10: validate the final status against the contract again
-    result, out_validation = output_validator.finalize(_contract(), _facts(overall), out_dir)
+    # D10: validate the final status against the real contract again
+    result, out_validation = _finish(_contract(), _facts(overall), write=True)
     if overall == "success" and out_validation["verdict"] != "complete":
         overall = "partial"
         notes.append("final contract re-validation downgraded the status to partial")
-        result, out_validation = output_validator.finalize(_contract(), _facts(overall), out_dir)
-    if result.get("status") != overall:
-        overall = result.get("status") if result.get("status") in output_validator.STATUS_VALUES else "partial"
-        result, out_validation = output_validator.finalize(_contract(), _facts(overall), out_dir)
+        result, out_validation = _finish(_contract(), _facts(overall), write=True)
+    # the contract may map the internal state onto its own vocabulary (e.g. run_status=complete);
+    # the internal runtime status stays the authoritative execution state
     _dump(os.path.join(out_dir, "output_validation.json"), out_validation)
     clock.stage("output_validation", t, {"verdict": out_validation["verdict"],
                                          "coverage": out_validation["coverage"],
@@ -405,8 +542,10 @@ def run(case_dir: str, out_dir: str, spec_path: str | None, decl_path: str | Non
                     "topology_verdict": validation["summary"]["verdict"],
                     "render_status": render.get("status"),
                     "result_verdict": out_validation["verdict"],
-                    "final_status": result.get("status")})
+                    "final_status": _contract_status_value(result, out_validation),
+                    "internal_status": overall})
     _dump(os.path.join(out_dir, "runtime_log.json"), runtime)
+    _write_run_manifest(overall)
     return runtime
 
 
@@ -423,12 +562,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--agent-elapsed-seconds", type=float, default=0.0,
                     help="time already spent by the agent on this task; subtracted from --budget")
     ap.add_argument("--contract-fields", help="agent-authored JSON mapping of a natural-language output contract")
+    ap.add_argument("--field-map", help="JSON mapping contract field names/paths to semantic roles or run.fact paths")
     ap.add_argument("--no-expect-labels", action="store_true")
     args = ap.parse_args(argv)
     try:
         rt = run(args.case_dir, args.out, args.spec, args.declaration, args.budget,
                  args.edit_ops, not args.no_expect_labels, args.env_report,
-                 contract_fields=args.contract_fields, agent_elapsed=args.agent_elapsed_seconds)
+                 contract_fields=args.contract_fields, agent_elapsed=args.agent_elapsed_seconds,
+                 field_map_path=args.field_map)
     except Exception:
         err = traceback.format_exc()
         with open(os.path.join(args.out, "runtime_log.json"), "w", encoding="utf-8") as fh:
