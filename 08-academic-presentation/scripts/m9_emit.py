@@ -176,6 +176,24 @@ def serialise_field(spec: dict, ctx: dict, out: Path, path: str, gaps: list[dict
 
     if ftype == "array":
         item_spec = spec.get("items") or {}
+        it_t = (item_spec.get("type") or "").lower()
+        if it_t == "object":
+            # an array of objects is built from its item schema; a file path is never
+            # substituted for an object member
+            children = item_spec.get("children") or []
+            if not children:
+                gaps.append({"field": path,
+                             "reason": "array of objects required but no item schema declared; "
+                                       "refusing to emit file-name strings as objects"})
+                return None, "object_array_without_schema"
+            raw, _ = resolve_scalar(leaf, ctx)
+            if isinstance(raw, list) and raw and all(isinstance(x, dict) for x in raw):
+                return raw, None
+            obj = serialise_object(children, ctx, out, path, gaps, status)
+            if obj:
+                return [obj], None
+            gaps.append({"field": path, "reason": "array of objects has no producible member"})
+            return None, "empty_object_array"
         leaf_norm = norm_name(leaf)
         # arrays of file references: a single artifact becomes a one-element array
         art, why = resolve_file(leaf, out)
@@ -183,11 +201,15 @@ def serialise_field(spec: dict, ctx: dict, out: Path, path: str, gaps: list[dict
             return [art], None
         raw, rwhy = resolve_scalar(leaf, ctx)
         if isinstance(raw, list):
-            it_t = (item_spec.get("type") or "").lower()
             if it_t == "string":
                 raw = [x for x in raw if isinstance(x, str)]
             if item_spec.get("enum"):
                 raw = [x for x in raw if x in item_spec["enum"]]
+            if it_t and it_t != "string":
+                ok, tmsg = check_type(raw, "array")
+                if not ok:
+                    gaps.append({"field": path, "reason": f"type mismatch: {tmsg}"})
+                    return None, tmsg
             return raw, None
         if raw is not None:
             return [raw], None
@@ -219,6 +241,42 @@ def serialise_field(spec: dict, ctx: dict, out: Path, path: str, gaps: list[dict
     return value, None
 
 
+
+
+def contract_json_schema(contract: dict) -> dict | None:
+    """A JSON Schema for the declared top-level fields (used when jsonschema is present)."""
+    def field_schema(spec: dict) -> dict:
+        ftype = (spec.get("type") or "").lower()
+        s: dict = {}
+        if spec.get("children"):
+            props = {c["name"].split(".")[-1]: field_schema(c) for c in spec["children"]}
+            s["type"] = "object"
+            s["properties"] = props
+            req = [c["name"].split(".")[-1] for c in spec["children"] if c.get("required") is True]
+            if req:
+                s["required"] = req
+            return s
+        if ftype == "array":
+            it = spec.get("items") or {}
+            s["type"] = "array"
+            s["items"] = field_schema(it) if it else {}
+            return s
+        if ftype in ("string", "number", "integer", "boolean", "object", "array"):
+            s["type"] = ftype
+        if spec.get("enum"):
+            s["enum"] = spec["enum"]
+        return s
+    fields = contract.get("fields") or []
+    if not fields:
+        return None
+    props = {f["name"]: field_schema(f) for f in fields}
+    schema: dict = {"type": "object", "properties": props}
+    req = [f["name"] for f in fields if f.get("required") is True]
+    if req:
+        schema["required"] = req
+    if strict_contract(contract):
+        schema["additionalProperties"] = False
+    return schema
 
 
 def strict_contract(contract: dict) -> bool:
@@ -389,6 +447,35 @@ def main() -> int:
         result["status"] = mapped_status or status
     elif not strict or "status" in result:
         result["status"] = status
+    # final schema validation with a real validator when the environment provides one
+    schema_report = {"validator": None, "ok": None, "errors": []}
+    schema = contract_json_schema(contract) if mode in ("explicit", "equivalent") else None
+    if schema is not None:
+        try:
+            import jsonschema  # optional; declared as a test-side dependency
+            schema_report["validator"] = "jsonschema"
+            errs = sorted(jsonschema.Draft202012Validator(schema).iter_errors(result), key=lambda e: e.path)
+            schema_report["errors"] = [f"{'/'.join(map(str, e.path))}: {e.message}" for e in errs][:5]
+            schema_report["ok"] = not errs
+        except ImportError:
+            schema_report["validator"] = "builtin"
+            req = schema.get("required", [])
+            extra_ok = True
+            if schema.get("additionalProperties") is False:
+                extra_ok = set(result) <= set(schema.get("properties", {}))
+            schema_report["ok"] = all(k in result for k in req) and extra_ok
+            schema_report["errors"] = ([] if all(k in result for k in req) else ["missing required"])
+            schema_report["errors"] += ([] if extra_ok else ["additional properties present"])
+    if schema_report["ok"] is False:
+        gaps.append({"item": "contract_schema", "reason": "; ".join(schema_report["errors"])[:300]})
+        if status == "success":
+            status = "partial"
+        if "status" in result:
+            result["status"] = status
+    if gaps and status == "success":
+        status = "partial"
+        if "status" in result:
+            result["status"] = status
     if gaps and not strict_contract(contract):
         result.setdefault("gaps", gaps)
     C.save_json(out / "result.json", result)
@@ -398,6 +485,7 @@ def main() -> int:
         "emitted_mode": "contract_mapped" if mode in ("explicit", "equivalent") else "semantic_fallback",
         "status": status,
         "gaps": gaps,
+        "schema_validation": schema_report,
         "uncertainty_items": len(uncertainty),
     })
     log.kv("status", status)

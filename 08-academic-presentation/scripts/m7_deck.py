@@ -329,10 +329,15 @@ def build(work: Path, out: Path, template: Path | None, plan: dict, claims: dict
                 tf.word_wrap = True
                 set_paragraph(tf, caveat, 11, color=colour_for("boundary"), first=True)
 
-        note = notes_by_index.get(s["index"], {}).get("note")
-        if note:
-            prefix = "BACKUP SLIDE - not delivered unless asked. " if s["is_backup"] else ""
-            add_notes(slide, prefix + note)
+        entry = notes_by_index.get(s["index"], {})
+        script = entry.get("script")
+        note = entry.get("note")
+        if script or note:
+            prefix = "BACKUP SLIDE - not delivered unless asked.\n" if s["is_backup"] else ""
+            body = script or ""
+            if note:
+                body = (body + "\n\n[Source note: not read aloud] " + note).strip()
+            add_notes(slide, prefix + body)
         elif s["is_backup"]:
             add_notes(slide, "BACKUP SLIDE - not delivered unless asked.")
 
@@ -403,42 +408,43 @@ def main() -> int:
     plan["deck_title"] = claims_doc.get("deck_title")
     plan["deck_subtitle"] = claims_doc.get("deck_subtitle")
 
-    # Cover title and closing message are independent of the claim records, so they get
-    # their own grounding check: a free-text title that the evidence does not carry is
-    # replaced by the title of the first supported claim, not shown as authored.
-    from m2b_claim_check import content_words, stems, GENERIC_TOPIC  # local import (same dir)
+    # Cover title, closing message and example wording are checked with the same
+    # assertion screen as the claims themselves: a free-text title that the cited
+    # evidence does not carry is replaced by the title of the first supported claim.
+    from m2b_claim_check import verify_claim  # local import (same dir)
     ledger = C.load_json(work / "evidence-ledger.json") or {}
     units = {u.get("unit_id"): (u.get("text") or u.get("caption") or "") for u in ledger.get("units", [])}
-    ev_text = " ".join(units.get(e, "") for c in claims.values()
-                       for e in (c.get("evidence") or []) if e in units)
+    _ledger = {"units": ledger.get("units", [])}
 
-    def grounded(text: str) -> bool:
+    def _screened(text: str, evidence_ids: list[str]) -> bool:
         if not text or not text.strip():
             return True
-        qs = C.quantities_in(text)
-        if qs and not qs <= C.quantities_in(ev_text):
-            return False
-        sv = stems(content_words(text) - GENERIC_TOPIC)
-        if not sv:
-            return True  # a neutral formula such as "Thank you"
-        return len(sv & stems(content_words(ev_text))) / max(1, len(sv)) >= 0.25
+        claim_like = {"slide_message": text, "evidence": evidence_ids or []}
+        r = verify_claim(claim_like, _ledger)
+        return r["verdict"] == "supported"
 
+    content_claims = [s for s in plan["slides"] if s.get("role") == "content" and s.get("claim_id")]
+    ev_all = []
+    for s in content_claims:
+        ev_all += (claims.get(s["claim_id"], {}).get("evidence") or [])
     title_fix = None
-    if not grounded(plan.get("deck_title") or ""):
-        first = next((s for s in plan["slides"] if s.get("role") == "content" and s.get("claim_id")), None)
+    if not _screened(plan.get("deck_title") or "", ev_all):
+        first = content_claims[0] if content_claims else None
         repl = (claims.get(first["claim_id"], {}).get("slide_title") or first.get("title")) if first else None
         title_fix = {"from": plan.get("deck_title"), "to": repl}
         plan["deck_title"] = repl or plan.get("deck_title")
         log.warn(f"cover title was not supported by the cited evidence; replaced by '{plan['deck_title']}'")
     closing_fix = None
     for s in plan["slides"]:
-        if s.get("role") == "closing" and s.get("message") and not grounded(s["message"]):
+        if s.get("role") == "closing" and s.get("message"):
             cid = s.get("claim_id")
-            repl = claims.get(cid, {}).get("slide_message")
-            if repl:
-                closing_fix = {"from": s["message"], "to": repl}
-                s["message"] = repl
-                log.warn("closing message was not supported by the cited evidence; replaced by the claim message")
+            ev = claims.get(cid, {}).get("evidence") or []
+            if not _screened(s["message"], ev):
+                repl = claims.get(cid, {}).get("slide_message")
+                if repl:
+                    closing_fix = {"from": s["message"], "to": repl}
+                    s["message"] = repl
+                    log.warn("closing message was not supported by the cited evidence; replaced by the claim message")
     template = Path(args.template).resolve() if args.template else None
     starting_deck = Path(args.starting_deck).resolve() if args.starting_deck else None
 

@@ -63,3 +63,11 @@ slot_count = slide_count − fixed_s − reserved_backup − kept   # backup_cou
 1. 先满足时长：超时优先砍冗余证据，不砍边界。
 2. 再满足页数：页数紧张时先降方法细节，再降次要结果。
 3. 最后调顺序：按听众档案的 `ordering` 排列阶段；同一阶段内按分数排序，但结果页的先后可人工指定 `depends_on` 强制调整。
+
+
+## V2.0 script feedback
+
+- 每页讲稿由 `m6_notes.py` 根据已支持 message 与限定条件生成，封面与结尾为真实开场/收束句，不再是操作提示。
+- 讲稿与来源备注分离：PPTX 备注中讲稿在前，`[Source note: not read aloud]` 在后。
+- 估计时长按语言语速计算；超过本页分配时从尾部删句，保留核心断言与限定条件，并记录 `trimmed_to_fit`。
+- 所有页 `fits_allocation` 必须为真；时间口径为 `estimate_from_script_not_recording`，未录音不得称为实测。

@@ -175,6 +175,61 @@ def main() -> int:
         if not plan.get("allow_backup"):
                 add("narrative", "no_extra_pages_without_permission", len(prs.slides) == expected_physical,
                 f"physical={len(prs.slides)} expected={expected_physical}")
+    # ---------- V2.0: the deck as generated is screened again ----------
+    # Everything an audience reads on a visible slide (title, body, bullets, caption,
+    # footer) is checked against the cited evidence of the slide's claim. Text injected
+    # after claim verification is caught here, not assumed absent.
+    from m2b_claim_check import content_words, stems, GENERIC_TOPIC, META_CUES
+    ungrounded: list[str] = []
+    if prs is not None:
+        _claims_doc = C.load_json(args.claims) or {}
+        claims_map = {c["claim_id"]: c for c in _claims_doc.get("claims", [])}
+        cmap_by_id = {c["claim_id"]: c for c in cmap.get("claims", [])}
+        plan_by_idx = {s.get("index"): s for s in plan.get("slides", [])}
+        built_slides = list(prs.slides)[kept_slides:]
+        offset = kept_slides + (1 if plan_by_idx.get(1, {}).get("role") == "title" and kept_slides else 0)
+        for j, slide in enumerate(built_slides, 1):
+            planned = plan_by_idx.get(1 if (kept_slides and j == 1) else j)
+            if planned is None:
+                continue
+            cid = planned.get("claim_id")
+            if not cid or cid not in cmap_by_id:
+                continue
+            cdef = claims_map.get(cid, {})
+            rec = cmap_by_id[cid]
+            ev_text = " ".join(e.get("quote", "") for e in rec.get("evidence", []))
+            ev_stems = stems(content_words(ev_text))
+            authored = " ".join(str(x) for x in [
+                cdef.get("slide_message"), cdef.get("slide_title"), cdef.get("title"),
+                " ".join(cdef.get("bullets") or []), cdef.get("caption"), cdef.get("caveat"),
+                cdef.get("limitation"), cdef.get("conditions")] if x).lower()
+            texts = []
+            for sh in slide.shapes:
+                if sh.has_text_frame:
+                    texts.append(sh.text_frame.text)
+                if getattr(sh, "has_table", False) and sh.has_table:
+                    for row in sh.table.rows:
+                        for cell in row.cells:
+                            texts.append(cell.text)
+            blob = " ".join(texts)
+            for sentence in C.split_sentences(blob):
+                if META_CUES.search(sentence):
+                    continue
+                words = content_words(sentence)
+                if len(words) < 3:
+                    continue
+                sv = stems(words - GENERIC_TOPIC)
+                if not sv:
+                    continue
+                norm_s = sentence.strip().rstrip(".").lower()
+                if norm_s and (norm_s in authored or norm_s in ev_text.lower()):
+                    continue
+                if len(sv & ev_stems) / max(1, len(sv)) >= 0.12:
+                    continue
+                ungrounded.append(f"slide {planned.get('index')}: {sentence[:90]}")
+        add("narrative", "slide_text_grounded", not ungrounded,
+            f"{len(ungrounded)} sentence(s) on generated slides not carried by the cited evidence: "
+            f"{ungrounded[:3]}" if ungrounded else "all visible slide sentences are carried by cited evidence")
     if plan.get("conflicts"):
         add("narrative", "no_unresolved_conflicts", False,
             "; ".join(c["type"] for c in plan["conflicts"]), "warning")

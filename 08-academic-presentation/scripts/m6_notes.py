@@ -54,36 +54,106 @@ def overlap_ratio(a: str, b: str) -> float:
     return len(wa & wb) / len(wa | wb)
 
 
-def compose_note(slide: dict, claim: dict, ev: list[dict]) -> str:
-    """Build a note that adds evidence context rather than restating the bullets."""
+def compose_note(slide: dict, claim: dict, ev: list[dict], language: str = "en",
+                 plain: bool = False) -> tuple[str, str]:
+    """Return (spoken script, source note).
+
+    The spoken script is the sentence(s) the presenter says out loud, built only from
+    the claim's verified message and its stated condition/caveat; source checking
+    (locators and the quoted passage) is kept in a separate note so it is not read out.
+    """
+    msg = (slide.get("message") or "").strip()
     authored = claim.get("note")
-    bullets_blob = " ".join(slide.get("bullets") or [])
-    parts: list[str] = []
-
-    if authored and overlap_ratio(authored, bullets_blob) < 0.75:
-        parts.append(authored.strip())
+    if authored and overlap_ratio(authored, " ".join(slide.get("bullets") or [])) < 0.75:
+        msg = authored.strip()
+    if not msg:
+        msg = "No evidence-bound content was recorded for this slide."
+    if language == "zh":
+        script = f"这一页说明：{msg.rstrip('。')}。"
     else:
-        msg = (slide.get("message") or "").strip().rstrip(".")
-        if msg:
-            parts.append(f"What this slide establishes: {msg}.")
-
-    if ev:
-        locs = "; ".join(sorted({e.get("locator", "") for e in ev if e.get("locator")}))
-        quote = ev[0].get("quote", "")
-        quote = re.sub(r"\s+", " ", quote).strip()
-        if len(quote) > 220:
-            quote = quote[:217].rsplit(" ", 1)[0] + "..."
-        parts.append(f"Evidence ({locs}): \"{quote}\"")
-
+        script = msg.rstrip(".") + "."
+    glosses = claim.get("jargon") or []
+    if plain and glosses:
+        for g in glosses:
+            if isinstance(g, dict) and g.get("term") and g.get("explanation"):
+                if language == "zh":
+                    script += f"这里的{g['term']}指的是{g['explanation'].rstrip('。')}。"
+                else:
+                    script += f" Here, {g['term']} means {g['explanation'].rstrip('.')}."
     cond = claim.get("conditions")
     if cond:
-        parts.append(f"Conditions that bound this statement: {cond}.")
+        script += (f" 需要说明的条件是：{cond.rstrip('。')}。" if language == "zh"
+                   else f" The condition is that {cond.rstrip('.')}.")
     cav = claim.get("caveat") or claim.get("limitation")
     if cav:
-        parts.append(f"Say this caveat out loud: {cav}.")
-    if not parts:
-        parts.append("No evidence-bound content was recorded for this slide.")
-    return " ".join(parts)
+        script += (f" 需要保留的限定：{cav.rstrip('。')}。" if language == "zh"
+                   else f" One limitation to keep in view: {cav.rstrip('.')}.")
+    source_parts = []
+    if ev:
+        locs = "; ".join(sorted({e.get("locator", "") for e in ev if e.get("locator")}))
+        quote = re.sub(r"\s+", " ", ev[0].get("quote", "")).strip()
+        if len(quote) > 220:
+            quote = quote[:217].rsplit(" ", 1)[0] + "..."
+        source_parts.append(f"Evidence ({locs}): \"{quote}\"")
+    if cond:
+        source_parts.append(f"Condition: {cond}")
+    if cav:
+        source_parts.append(f"Caveat: {cav}")
+    return script, " | ".join(source_parts)
+
+
+def title_script(plan: dict, claims: dict, language: str) -> str:
+    """A real opening line built from the supported claims on the main sequence."""
+    contents = [s for s in plan["slides"] if s.get("role") == "content" and s.get("claim_id")]
+    first = claims.get(contents[0]["claim_id"], {}) if contents else {}
+    last = claims.get(contents[-1]["claim_id"], {}) if contents else {}
+    topic = (plan.get("deck_title") or first.get("slide_title") or first.get("title") or "").strip()
+    minutes = plan["budget"].get("declared_duration_min") or 0
+    n = len(contents)
+    if language == "zh":
+        line = f"各位老师、同学，大家好。我汇报的题目是{topic or '本项工作'}。"
+        if first.get("slide_message"):
+            line += f"核心结论先行：{first['slide_message'].rstrip('。')}。"
+        if last.get("slide_message") and last is not first:
+            line += f"最后我会回到{last.get('slide_title') or last['slide_message']}。"
+        line += f"汇报大约{minutes:g}分钟，请各位批评指正。"
+        return line
+    line = f"Good morning. This talk is about {topic or 'this work'}. "
+    if first.get("slide_message"):
+        line += f"The main point first: {first['slide_message'].rstrip('.')}. "
+    if last.get("slide_message") and last is not first:
+        line += f"I will close on {(last.get('slide_title') or 'the take-home message')}. "
+    line += f"It takes about {minutes:g} minutes; questions are welcome."
+    return line
+
+
+def closing_script(slide: dict, claim: dict, language: str) -> str:
+    msg = (slide.get("message") or claim.get("slide_message") or "").strip().rstrip(".")
+    caveat = claim.get("caveat") or claim.get("limitation")
+    if language == "zh":
+        line = f"总结一下：{msg}。"
+        if caveat:
+            line += f"这个结论的适用范围是：{caveat.rstrip('。')}。"
+        line += "谢谢各位，欢迎提问。"
+        return line
+    line = f"To summarise: {msg}. "
+    if caveat:
+        line += f"It holds within this scope: {caveat.rstrip('.')}. "
+    line += "Thank you, I am happy to take questions."
+    return line
+
+
+def trim_script(script: str, budget_s: float, estimate_seconds, language: str) -> tuple[str, bool]:
+    """Trim trailing sentences (never the leading assertion) until the estimate fits."""
+    if budget_s <= 0 or estimate_seconds(script) <= budget_s:
+        return script, False
+    import re as _re
+    sentences = _re.split(r"(?<=[.!?。！？])\s*", script.strip())
+    sentences = [s for s in sentences if s.strip()]
+    while len(sentences) > 1 and estimate_seconds(" ".join(sentences)) > budget_s:
+        sentences.pop()
+    out = " ".join(sentences)
+    return out, estimate_seconds(out) > budget_s
 
 
 def build_qa(claims: list[dict], qa_focus: list[str], ev_by_claim: dict, profile: str,
@@ -199,35 +269,41 @@ def main() -> int:
     md_lines = ["# Speaker notes", "",
                 f"Audience profile: {aud['profile_label']} (`{aud['profile_key']}`). "
                 "Times are estimates. Notes are bound to the evidence ledger, not to the slide bullets.", ""]
+    jargon_policy = (aud.get("policy") or {}).get("jargon_policy") or ""
+    _jp = str(jargon_policy).lower()
+    plain = _jp.startswith("define") or _jp in ("plain", "explain", "explained")
     for s in plan["slides"]:
         if s["is_backup"]:
             continue
         claim = claims.get(s.get("claim_id") or "", {})
-        if s["role"] != "content":
-            note = {
-                "title": "Open the talk" if s["role"] == "title" else (
-                    "Close and hand over" if s["role"] == "closing" else "Agenda"),
-            }.get("title")
-            if s["role"] == "title":
-                ann = "State the goal of the talk in one sentence, then the question the audience should leave with."
-            elif s["role"] == "closing":
-                ann = "Restate the single conclusion, the strongest caveat, and what would change the interpretation."
-            else:
-                ann = "Name the three moves of the talk and the time each takes."
-            annotations.append({"index": s["index"], "role": s["role"], "claim_id": None, "note": ann})
-            md_lines += [f"## Slide {s['index']} - {s['role']}", "", ann, ""]
-            continue
-        note = compose_note(s, claim, ev_by_claim.get(s["claim_id"], []))
-        est_s = estimate_seconds(note)
+        if s["role"] == "title":
+            script = title_script(plan, claims, language)
+            note = "Opening built from the supported claims on the main sequence."
+        elif s["role"] == "closing":
+            script = closing_script(s, claim, language)
+            note = "Closing restates the supported conclusion message and its stated caveat."
+        elif s["role"] == "content":
+            script, note = compose_note(s, claim, ev_by_claim.get(s["claim_id"], []), language, plain)
+        else:
+            topic = "; ".join(x.get("title", "") for x in plan["slides"]
+                              if x.get("role") == "content" and x.get("title"))[:200]
+            script = (("今天的内容包括：" if language == "zh" else "The talk covers: ")
+                      + (topic or "the main sequence") + ("。" if language == "zh" else "."))
+            note = "Agenda generated from the slide titles of the main sequence."
         budget_s = s.get("speech_s", s.get("allocated_s")) or 0
-        annotations.append({"index": s["index"], "role": "content", "claim_id": s["claim_id"],
-                            "note": note, "allocated_s": s["allocated_s"],
+        script, trimmed = trim_script(script, budget_s, estimate_seconds, language)
+        est_s = estimate_seconds(script)
+        annotations.append({"index": s["index"], "role": s["role"], "claim_id": s.get("claim_id"),
+                            "script": script, "note": note, "allocated_s": s.get("allocated_s"),
+                            "timing_basis": "estimate_from_script_not_recording",
                             "estimated_note_s": round(est_s, 1),
-                            "fits_allocation": (budget_s <= 0) or (est_s <= budget_s * 1.25 + 3)})
+                            "fits_allocation": (budget_s <= 0) or (est_s <= budget_s + 0.5),
+                            "trimmed_to_fit": trimmed})
         head = f"## Slide {s['index']} - {s.get('title', '')}"
         md_lines += [head, "",
-                     f"*Allocated: {s['allocated_s']} s (estimate, including transition). Claim `{s['claim_id']}`.*", "",
-                     note, ""]
+                     f"*Allocated: {s['allocated_s']} s (estimate, including transition). "
+                     f"Claim `{s.get('claim_id')}`.*", "", f"**Say:** {script}", "",
+                     f"*Source note:* {note}", ""]
 
     overlong = [a for a in annotations if a.get("fits_allocation") is False]
     C.save_json(work / "speaker-notes.json", {
@@ -236,7 +312,10 @@ def main() -> int:
         "coverage": {
             "main_slides": sum(1 for s in plan["slides"] if not s["is_backup"]),
             "noted_content_slides": sum(1 for a in annotations if a["role"] == "content"),
+            "scripted_slides": sum(1 for a in annotations if a.get("script")),
+            "jargon_gloss_audience": plain,
             "notes_longer_than_slot": [a["index"] for a in overlong],
+            "timing_basis": "estimate_from_script_not_recording",
         },
     })
     if overlong:

@@ -72,6 +72,41 @@ GENERIC_TOPIC = {
 }
 
 
+# Meta-statement cues: sentences that talk about the study, its design or the slide
+# itself rather than asserting a scientific fact. They are still checked for numbers,
+# operators and direction; only the topical test is waived.
+META_CUES = re.compile(
+    r"(this work|this study|in this work|not a |not the |design|cohort|workflow|literature|"
+    r"review|comparison|question|backup|limitation|agenda|note:|label|relative to|one variable|"
+    r"everything else|measured once|narrative|provenance|interpretation|future|outlook|"
+    r"we |our |below|above|abstract|introduction|discussion|section|aim|assay|method|"
+    r"cross-sectional|single cent|single-cent|interpretive|design|time point|conclusion|"
+    r"as stated|would be required|required next|recommend|follow-up|what was|what is|"
+    r"how we|how the|why the|overview|background|approach|setup|"
+    r"本工作|本研究|流程|队列|文献|综述|比较|问题|注意|标签|局限|展望)", re.I)
+
+POPULATION_PAT = [
+    ("mouse", re.compile(r"\b(mice|mouse|murine)\b|小鼠", re.I)),
+    ("human", re.compile(r"\b(humans?|patients?|adults?|people|children|volunteers?)\b|人类|患者|病人|成人|儿童", re.I)),
+    ("rat", re.compile(r"\brats?\b|大鼠", re.I)),
+    ("cell", re.compile(r"\b(in vitro|cultured cells?|cell lines?)\b|细胞", re.I)),
+    ("zebrafish", re.compile(r"\bzebrafish\b|斑马鱼", re.I)),
+    ("pig", re.compile(r"\bpigs?\b|猪", re.I)),
+]
+
+NEG_RE = re.compile(
+    r"\b(not|no|never|without|fail(?:s|ed)? to|didn'?t|doesn'?t|isn'?t|wasn'?t|weren'?t|"
+    r"unable to|cannot|can'?t)\b|未|没有|尚未|不能|无法|并未|不", re.I)
+
+EFFECT_OR_DIRECTION = re.compile(
+    r"\b(reduc\w*|lower\w*|increas\w*|rais\w*|improv\w*|decreas\w*|enhanc\w*|prevent\w*|"
+    r"protect\w*|benefit\w*|effect\w*|associat\w*|higher|lower|greater|smaller)\b", re.I)
+
+
+def populations(text: str) -> set[str]:
+    return {name for name, rx in POPULATION_PAT if rx.search(text)}
+
+
 def resolve_locator(ledger: dict, loc: str) -> dict | None:
     """Accept a unit_id or a 'kind:label@pN' locator."""
     units = ledger.get("units", [])
@@ -93,6 +128,9 @@ def claim_surfaces(claim: dict) -> dict[str, str]:
         "bullets": ". ".join(str(b).strip().rstrip(".") for b in bullets if isinstance(b, str)),
         "caption": str(claim.get("caption") or claim.get("figure_caption") or ""),
         "conditions": str(claim.get("conditions") or ""),
+        "jargon": " ".join(
+            f"{g.get('term','')}: {g.get('explanation','')}".strip()
+            for g in (claim.get("jargon") or []) if isinstance(g, dict)),
     }
 
 
@@ -247,30 +285,29 @@ def verify_claim(claim: dict, ledger: dict) -> dict:
         words = content_words(sentence)
         is_primary = sentence.strip().rstrip(".") in primary
         is_headline_sentence = bool(surfaces["headline"].strip()) and is_primary
-        if len(words) < (2 if is_primary else 4):
+        meta = bool(META_CUES.search(sentence)) and not qs and not stats
+        if len(words) < (2 if is_primary else 3):
             continue  # short bullet fragment: the numbers are the content
         sv = stems(words - GENERIC_TOPIC)
         if not sv:
             continue  # only generic study vocabulary: nothing to judge the topic by
         if not qs and not stats:
-            if not is_primary:
-                continue
-            # no number to anchor on: require topical overlap with the cited passage
+            if meta:
+                continue  # design/provenance remark, sentences with numbers are still checked
+            # every scientific sentence, with or without a number, must be about the
+            # cited passage; a bullet is a sentence an audience reads
             best_unit = max((len(sv & u) / max(1, len(sv)) for u in all_ev_unit_stems), default=0.0)
             best_sentence = max((len(sv & stems(content_words(s))) / max(1, len(sv))
                                  for s in C.split_sentences(evidence_text)), default=0.0)
             whole = len(sv & ev_stems) / max(1, len(sv))
-            if best_sentence < 0.25 and best_unit < 0.5 and whole < 0.34:
-                if is_headline_sentence:
-                    # a headline may be a framing label ("Design: one cohort, one time point")
-                    # rather than an empirical assertion: it is accepted when its wording is
-                    # carried by the claim's own message, bullets or review, which are checked
-                    own = stems(content_words(" ".join([surfaces["message"], surfaces["bullets"],
-                                                        str(claim.get("agent_review") or "")])))
-                    if len(sv & own) / max(1, len(sv)) < 0.5:
-                        topical_misses.append(f"sentence is not about the cited passage: {sentence[:110]}")
-                else:
-                    topical_misses.append(f"sentence is not about the cited passage: {sentence[:110]}")
+            if is_primary:
+                missed = best_sentence < 0.25 and best_unit < 0.5 and whole < 0.34
+            else:
+                # a bullet is often a terse paraphrase: it is rejected only when it shares
+                # (almost) no vocabulary with the cited passage at all
+                missed = best_sentence < 0.12 and whole < 0.12
+            if missed:
+                topical_misses.append(f"sentence is not about the cited passage: {sentence[:110]}")
             continue
         supporting: list[str] = []
         for q in qs:
@@ -298,6 +335,22 @@ def verify_claim(claim: dict, ledger: dict) -> dict:
     add("evidence_is_topical", not topical_misses,
         "; ".join(topical_misses[:3]) if topical_misses else "each numeric sentence is carried by a passage on the same topic")
 
+    # 4b. population and negation: the same numbers with another subject or the opposite
+    #     polarity are a different claim
+    pop_claim = populations(text)
+    pop_ev = populations(evidence_text)
+    pop_conflict = sorted(pop_claim - pop_ev) if (pop_claim and pop_ev and pop_claim - pop_ev) else []
+    add("population_matches_evidence", not pop_conflict,
+        f"claim names {pop_conflict} while the cited passage reports {sorted(pop_ev)}" if pop_conflict
+        else f"claim={sorted(pop_claim)} evidence={sorted(pop_ev)}")
+    neg_sentences = [s for s in claim_sentences if NEG_RE.search(s) and EFFECT_OR_DIRECTION.search(s)]
+    neg_claim = bool(neg_sentences)
+    neg_ev = bool(NEG_RE.search(evidence_text))
+    negation_conflict = bool(neg_claim and not neg_ev)
+    add("negation_matches_evidence", not negation_conflict,
+        f"negated sentence without a negated source: {neg_sentences[0][:110]}" if negation_conflict
+        else f"negated_claim={neg_claim} negated_evidence={neg_ev}")
+
     # 5. causal upgrade
     causal = C.has_causal_language(text)
     ev_corr = C.has_correlation_language(evidence_text)
@@ -321,9 +374,11 @@ def verify_claim(claim: dict, ledger: dict) -> dict:
         add("no_causal_upgrade", True, f"causal={causal} evidence_intervention={ev_interv}")
     causal_upgrade = upgraded
 
-    # 6. over-generalisation (judged on the headline assertion, not on limitation bullets)
-    headline = surfaces["headline"] or surfaces["message"]
-    generalises = C.has_generaliser(headline)
+    # 6. over-generalisation on the assertion surfaces (headline, message, caption);
+    #    a generaliser that the source itself states is not an upgrade. Bullets are covered
+    #    by the population and topical checks.
+    assertion_text = " ".join(v for v in (surfaces["headline"], surfaces["message"], surfaces["caption"]) if v)
+    generalises = C.has_generaliser(assertion_text) and not C.has_generaliser(evidence_text)
     if generalises:
         add("no_overgeneralisation", False,
             "claim contains a universal/generalising expression; evidence must state the scope",
@@ -348,7 +403,7 @@ def verify_claim(claim: dict, ledger: dict) -> dict:
 
     # verdict
     hard_fail = bool(unresolved or invented or invented_s or op_conflicts or internal_conflicts
-                     or direction_conflicts or topical_misses)
+                     or direction_conflicts or topical_misses or pop_conflict or negation_conflict)
     if unresolved:
         verdict = "unsupported"
     elif hard_fail:
@@ -388,6 +443,7 @@ def verify_claim(claim: dict, ledger: dict) -> dict:
             "direction_conflicts": direction_conflicts[:3], "topical_misses": topical_misses[:3],
             "causal_upgrade": bool(causal_upgrade), "overgeneralisation": bool(overgen),
             "weak_overlap": bool(overlap < 0.12 and not reviewed),
+            "population_conflict": pop_conflict, "negation_conflict": negation_conflict,
         },
     }
 
