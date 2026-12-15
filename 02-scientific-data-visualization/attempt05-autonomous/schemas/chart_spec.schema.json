@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scichart/chart-spec/1.1",
+  "title": "SciChart-Trace internal ChartSpec",
+  "$comment": "INTERNAL ENGINEERING INTERFACE. This is NOT the official result.json schema of the challenge, which has never been published. The official output_contract is read at run time from the case and mirrored into result.json; this schema only describes the input the skill's own scripts consume.",
+  "type": "object",
+  "required": ["data", "panels"],
+  "properties": {
+    "schema": {"const": "scichart/chart-spec/1.1"},
+    "case_id": {"type": "string", "description": "Identifier taken from the case; never invented."},
+    "data": {
+      "type": "object",
+      "required": ["source", "series"],
+      "properties": {
+        "source": {"type": "string", "description": "Path to CSV/TSV/JSON/XLSX, relative to the spec."},
+        "source_id": {"type": "string", "description": "Id of the primary source; defaults to src1 and must be unique among the loaded sources."},
+        "sha256": {"type": "string", "description": "Optional expected sha256 of the primary file; a mismatch stops the run."},
+        "sheet": {"type": "string"},
+        "category_column": {"type": "string"},
+        "duplicate_policy": {"enum": ["keep_index", "reject"]},
+        "x_column": {"type": "string", "description": "Column carrying x values; categorical by default."},
+        "x_type": {"enum": ["categorical", "numeric", "datetime"],
+                   "description": "Force an interpretation of x_column; numeric x is drawn in data units."},
+        "join": {
+          "type": "object",
+          "properties": {
+            "key_column": {"type": "string",
+                           "description": "Column used to match rows across files; defaults to category_column. Rows are never matched by position."}
+          }
+        },
+        "sources": {
+          "type": "array",
+          "description": "Additional files joined by key, never by row order.",
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "properties": {
+              "path": {"type": "string"},
+              "source_id": {"type": "string"},
+              "sheet": {"type": "string"},
+              "sha256": {"type": "string", "description": "Optional expected sha256 of this file; a mismatch stops the run."}
+            }
+          }
+        },
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["column"],
+            "properties": {
+              "series_id": {"type": "string"},
+              "source_id": {"type": "string", "description": "Source table of the centre; must name a loaded source. Never falls back to another table."},
+              "column": {"type": "string"},
+              "label": {"type": "string"},
+              "unit": {"type": "string", "description": "Unit of the delivered numbers; may differ from the header unit only with an authorised unit_conversion whose factor matches the unit ratio."},
+              "color": {"type": "string"},
+              "statistic": {"enum": ["raw", "mean", "median", "sum"]},
+              "errors": {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                  "kind": {"enum": ["none", "sd", "sem", "ci95", "ci", "range"]},
+                  "column": {"type": "string", "description": "Symmetric magnitude column."},
+                  "lower_column": {"type": "string"},
+                  "upper_column": {"type": "string"},
+                  "source_id": {"type": "string", "description": "Source table of the uncertainty, joined on the same key; defaults to the series source."},
+                  "key_column": {"type": "string", "description": "Join key for the error table; defaults to the series join key."},
+                  "unit_conversion": {
+                    "type": "object",
+                    "description": "Converts the error column (not the centre) into the centre's source unit.",
+                    "required": ["factor", "authorized", "reason"],
+                    "properties": {
+                      "from": {"type": "string"},
+                      "to": {"type": "string"},
+                      "factor": {"type": "number"},
+                      "authorized": {"const": true},
+                      "reason": {"type": "string"}
+                    }
+                  }
+                }
+              },
+              "unit_conversion": {
+                "type": "object",
+                "required": ["factor", "authorized", "reason"],
+                "properties": {
+                  "from": {"type": "string"},
+                  "to": {"type": "string"},
+                  "factor": {"type": "number"},
+                  "authorized": {"const": true},
+                  "reason": {"type": "string"}
+                }
+              }
+            }
+          }
+        },
+        "matrix": {
+          "type": "object",
+          "required": ["row_column", "value_columns"],
+          "properties": {
+            "row_column": {"type": "string"},
+            "value_columns": {"type": "array", "items": {"type": "string"}},
+            "unit": {"type": "string"}
+          }
+        }
+      }
+    },
+    "figure": {
+      "type": "object",
+      "properties": {
+        "width_mm": {"type": "number"},
+        "height_mm": {"type": "number"},
+        "dpi": {"type": "integer"},
+        "preset": {"type": "string"},
+        "font_family": {"type": "string"}
+      }
+    },
+    "panels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["panel_id", "mark"],
+        "properties": {
+          "panel_id": {"type": "string"},
+          "mark": {
+            "enum": ["bar", "grouped_bar", "stacked_bar", "line", "scatter",
+                     "errorbar", "heatmap", "boxplot", "pie"]
+          },
+          "series": {"type": "array", "items": {"type": "string"}},
+          "title": {"type": "string"},
+          "xlabel": {"type": "string"},
+          "ylabel": {"type": "string"},
+          "log_x": {"type": "boolean"},
+          "log_y": {"type": "boolean"},
+          "legend": {"type": "boolean"},
+          "legend_loc": {"type": "string"},
+          "grid": {"type": "array", "items": {"type": "integer"}},
+          "xtick_rotation": {"type": "number"},
+          "annotate_cells": {"type": "boolean"},
+          "colorbar": {"type": "boolean",
+                       "description": "Draw a vector colour scale with its unit (heatmap only)."},
+          "error_note": {"type": "boolean",
+                         "description": "State which uncertainty the bars encode (SD/SEM/CI)."},
+          "annotations": {"type": "array", "items": {"type": "object"}}
+        }
+      }
+    },
+    "style": {"type": "object"},
+    "export": {
+      "type": "object",
+      "properties": {
+        "formats": {"type": "array", "items": {"enum": ["svg", "png", "pdf"]}},
+        "dpi": {"type": "integer"},
+        "basename": {"type": "string"},
+        "background": {"type": "string"}
+      }
+    }
+  }
+}

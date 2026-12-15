@@ -1,0 +1,45 @@
+{
+  "scientific-default": {
+    "description": "Engineering default: 85 mm wide, 8-10 pt text, okay for most single-column figures. Not an official journal specification.",
+    "style": {
+      "font_size": 9.0,
+      "axes_linewidth": 0.8,
+      "tick_length": 3.0,
+      "spine_width": 0.8,
+      "legend_frame": false,
+      "grid": false,
+      "background": "white",
+      "palette": ["#3B6FB6", "#D1495B", "#2E8B57", "#E8A33D", "#7B5EA7", "#666666"],
+      "marker_size": 4.0,
+      "error_capsize": 2.5,
+      "bar_width": 0.7,
+      "line_width": 1.2
+    }
+  },
+  "single-column": {
+    "description": "Engineering default for a single-column layout (85 mm). Not a publisher specification.",
+    "figure": {"width_mm": 85, "height_mm": 60},
+    "style": {"font_size": 8.5, "bar_width": 0.65, "line_width": 1.0}
+  },
+  "double-column": {
+    "description": "Engineering default for a double-column layout (180 mm). Not a publisher specification.",
+    "figure": {"width_mm": 180, "height_mm": 90},
+    "style": {"font_size": 9.5, "bar_width": 0.75, "line_width": 1.3}
+  },
+  "colorblind-friendly": {
+    "description": "Colour-blind safe qualitative palette (Okabe-Ito derived). Engineering default.",
+    "style": {
+      "palette": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#999999"]
+    }
+  },
+  "grayscale": {
+    "description": "Greyscale palette for print. Engineering default.",
+    "style": {
+      "palette": ["#1a1a1a", "#4d4d4d", "#808080", "#b3b3b3", "#d9d9d9", "#333333"]
+    }
+  },
+  "custom": {
+    "description": "Empty preset; everything comes from the spec style block.",
+    "style": {}
+  }
+}
