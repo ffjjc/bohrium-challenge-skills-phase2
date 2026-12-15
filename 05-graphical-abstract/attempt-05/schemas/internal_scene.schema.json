@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "scigraph.internal_scene/1",
+  "title": "scene.json (internal drawing model)",
+  "description": "Renderer-neutral drawing model produced by layout_engine and consumed by render_svg. It is an internal artifact, not a submission format: other renderers (matplotlib, PPTX, drawing libraries) can consume it. Coordinates are px at 1x on the declared canvas.",
+  "type": "object",
+  "required": ["schema", "canvas", "panels", "elements"],
+  "properties": {
+    "schema": {"const": "scigraph.scene/1"},
+    "canvas": {
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": {"type": "number", "minimum": 200},
+        "height": {"type": "number", "minimum": 200},
+        "units": {"type": "string", "default": "px"},
+        "background": {"type": "string", "default": "#FFFFFF"}
+      }
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "title": {"type": "string"},
+        "desc": {"type": "string"},
+        "profile": {"type": "string"},
+        "note": {"type": "string"}
+      }
+    },
+    "panels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "box"],
+        "properties": {
+          "id": {"type": "string"},
+          "key": {"type": "string"},
+          "title": {"type": "string"},
+          "role": {"type": "string"},
+          "reading_order": {"type": "integer"},
+          "box": {"$ref": "#/definitions/box"}
+        }
+      }
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "z"],
+        "properties": {
+          "id": {"type": "string", "description": "unique, stable, derived from semantic ids"},
+          "kind": {"enum": ["rect", "ellipse", "circle", "text", "line", "arrow", "path"]},
+          "z": {"type": "number"},
+          "panel": {"type": ["string", "null"]},
+          "box": {"$ref": "#/definitions/box"},
+          "text": {"type": "string"},
+          "lines": {"type": "array", "items": {"type": "string"}},
+          "size": {"type": "number"},
+          "bold": {"type": "boolean"},
+          "anchor": {"enum": ["start", "middle", "end"]},
+          "fill": {"type": "string"},
+          "stroke": {"type": "string"},
+          "stroke_width": {"type": "number"},
+          "dash": {"type": "string"},
+          "marker": {"type": "string"},
+          "bar_value": {"type": "number", "description": "only on chart bars; must equal the source measurement"},
+          "sem": {
+            "type": "object",
+            "description": "semantic binding; decorative marks carry kind=decorative and are excluded from the evidence map",
+            "properties": {
+              "kind": {"enum": ["scientific", "decorative"]},
+              "claim_id": {"type": "string"},
+              "entity_id": {"type": "string"},
+              "relation_id": {"type": "string"},
+              "measurement_id": {"type": "string"},
+              "panel": {"type": "string"},
+              "parent_kind": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "box": {
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "properties": {
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "w": {"type": "number"},
+        "h": {"type": "number"}
+      }
+    }
+  }
+}

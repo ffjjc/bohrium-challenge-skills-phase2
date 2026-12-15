@@ -1,0 +1,36 @@
+{
+  "schema": "scigraph.entity_lexicon/1",
+  "note": "Keyword -> node class. Used only when narrative_spec leaves an entity category as 'entity'. Keywords are matched as substrings, case-insensitive, and the class with the most hits wins. This is a drawing aid, not a scientific classifier: it never decides what exists in the material.",
+  "categories": {
+    "molecule": ["molecule", "peptide", "protein", "enzyme", "antibody", "ligand", "rna", "dna",
+                 "mrna", "sirna", "atp", "ros", "radical", "superoxide", "peroxide", "ion", "metabolite",
+                 "分子", "蛋白", "酶", "抗体", "配体", "自由基", "离子", "代谢物"],
+    "cell": ["cell", "neuron", "fibroblast", "macrophage", "t cell", "b cell", "bacteria", "bacterium",
+             "yeast", "organoid", "spheroid", "细胞", "神经元", "巨噬", "细菌", "酵母", "类器官"],
+    "tissue": ["tissue", "organ", "liver", "kidney", "lung", "brain", "tumor", "tumour", "biopsy",
+               "组织", "器官", "肝", "肾", "肺", "脑", "肿瘤", "切片"],
+    "material": ["coating", "film", "layer", "hydrogel", "aerogel", "membrane material", "nanoparticle",
+                 "nanotube", "quantum dot", "perovskite", "catalyst", "composite", "polymer",
+                 "涂层", "薄膜", "水凝胶", "气凝胶", "纳米颗粒", "纳米管", "量子点", "钙钛矿", "催化剂",
+                 "复合", "聚合物"],
+    "device": ["device", "electrode", "sensor", "transistor", "battery", "cell stack", "mesh",
+               "membrane module", "reactor", "chip", "electrolyzer", "separator", "器件", "电极",
+               "传感器", "晶体管", "电池", "网", "反应器", "芯片", "电解", "隔膜"],
+    "particle": ["particle", "droplet", "vesicle", "micelle", "granule", "powder", "aerosol", "dust",
+                 "颗粒", "液滴", "囊泡", "胶束", "粉末", "气溶胶", "粉尘"],
+    "step": ["step", "anneal", "dip-coat", "spin-coat", "sinter", "wash", "incubate", "culture",
+             "extract", "purify", "synthesize", "assemble", "步骤", "退火", "浸涂", "旋涂", "烧结",
+             "清洗", "孵育", "培养", "提取", "纯化", "合成", "组装"],
+    "sample": ["sample", "specimen", "serum", "plasma", "urine", "wastewater", "seawater", "slurry",
+               "样本", "样品", "血清", "血浆", "尿液", "废水", "海水", "浆料"]
+  },
+  "relation_labels": {
+    "note": "short label vocabulary for arrows; keep labels to two words or fewer",
+    "causal": ["induces", "drives", "causes", "oxidises", "degrades", "converts", "导致", "驱动", "氧化", "降解"],
+    "activation": ["activates", "enables", "upregulates", "激活", "上调"],
+    "inhibition": ["inhibits", "blocks", "suppresses", "抑制", "阻断"],
+    "transport": ["transports", "translocates", "uptake", "转运", "摄取"],
+    "containment": ["contains", "encapsulates", "包覆", "封装"],
+    "sequence": ["then", "next", "随后", "接着"]
+  }
+}

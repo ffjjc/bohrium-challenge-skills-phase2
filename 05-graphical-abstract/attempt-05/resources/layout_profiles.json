@@ -1,0 +1,43 @@
+{
+  "schema": "scigraph.layout_profiles/1",
+  "note": "Frame metrics and the thresholds that select a layout profile. Selection depends on panel roles and on whether ECC emitted plottable measurements, never on artistic preference.",
+  "frame": {
+    "margin": 26.0,
+    "gutter": 16.0,
+    "header_height": 92.0,
+    "footer_height": 74.0,
+    "panel_padding": 14.0
+  },
+  "profiles": {
+    "linear-flow": {
+      "min_panels": 1,
+      "reading": "left to right",
+      "use_when": "question -> method -> result with no mechanism panel"
+    },
+    "comparison": {
+      "min_panels": 3,
+      "reading": "top row compares conditions, bottom row carries the shared measurement",
+      "use_when": "two condition panels plus at least one plottable measurement"
+    },
+    "central-mechanism": {
+      "min_panels": 3,
+      "reading": "context panels flank one mechanism panel",
+      "use_when": "a mechanism panel exists but no plottable measurement"
+    },
+    "mechanism-chart": {
+      "min_panels": 3,
+      "top_ratio": 0.5,
+      "reading": "mechanism row on top, quantitative panel below",
+      "use_when": "a mechanism panel and at least one plottable measurement"
+    }
+  },
+  "node": {
+    "gap_2": 40.0,
+    "gap_many": 52.0,
+    "width_cap_2": 168.0,
+    "width_cap_many": 140.0,
+    "height_min": 60.0,
+    "height_max": 96.0,
+    "height_ratio": 0.46
+  }
+}

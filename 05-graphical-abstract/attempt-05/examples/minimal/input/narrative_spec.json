@@ -1,0 +1,63 @@
+{
+  "synthetic": true,
+  "note": "Agent-authored narrative spec for a synthetic test input. It plays the role of the semantic step the Agent performs at run time; every quote below is copied from study.md.",
+  "title": "Solar-driven oil–water separation on an N-doped TiO2 mesh",
+  "takeaway": "A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.",
+  "entities": [
+    { "id": "e_mesh", "name": "Stainless mesh", "category": "device" },
+    { "id": "e_coat", "name": "N-TiO2 coating", "category": "material" },
+    { "id": "e_step", "name": "Dip-coat ×3", "category": "step" },
+    { "id": "e_oil", "name": "Adsorbed oil", "category": "particle" },
+    { "id": "e_ros", "name": "Superoxide O2•−", "category": "molecule" }
+  ],
+  "sources": [
+    { "id": "s_abs", "file": "study.md", "locator": "L10", "excerpt": "keeps a water flux of 1200 L m-2 h-1 under gravity" },
+    { "id": "s_method", "file": "study.md", "locator": "L17", "excerpt": "dip-coating in a peroxo-titania sol and annealed at 400 °C for 2 h under NH3/N2" },
+    { "id": "s_wet", "file": "study.md", "locator": "L24", "excerpt": "Under one-sun illumination the water contact angle drops to 8° within 60 s" },
+    { "id": "s_flux", "file": "study.md", "locator": "L29", "excerpt": "sustains a water flux of 1200 L m-2 h-1 under gravity, compared with 300 L m-2 h-1 for the bare mesh" },
+    { "id": "s_deg", "file": "study.md", "locator": "L35", "excerpt": "degrades 98.5% of adsorbed hexadecane within 120 min under one-sun illumination" },
+    { "id": "s_dope", "file": "study.md", "locator": "L41", "excerpt": "The visible-light activity is attributed to N doping, which narrows the bandgap from 3.2 eV to 2.6 eV and enables generation of superoxide radicals." },
+    { "id": "s_ox", "file": "study.md", "locator": "L43", "excerpt": "The superoxide radicals oxidise the adsorbed oil at the coating surface." },
+    { "id": "s_cond", "file": "study.md", "locator": "L51", "excerpt": "requires one-sun illumination, a coating thickness of 180 nm, and gravity-driven flow" }
+  ],
+  "claims": [
+    { "id": "c_q", "role": "question", "text": "Can an oil–water separation mesh also degrade the oil it adsorbs, using only solar light?",
+      "source_ids": ["s_abs"], "evidence_strength": "moderate", "uncertainty": "" },
+    { "id": "c_method", "role": "method", "text": "Three dip-coatings in peroxo-titania sol, annealed at 400 °C in NH3/N2, give a 180 nm N-doped TiO2 layer on the mesh.",
+      "source_ids": ["s_method"], "evidence_strength": "strong", "uncertainty": "" },
+    { "id": "c_wet", "role": "result", "text": "Under one-sun illumination the water contact angle falls to 8° within 60 s, from 152° in air.",
+      "source_ids": ["s_wet"], "evidence_strength": "strong", "uncertainty": "" },
+    { "id": "c_flux", "role": "result", "text": "The coated mesh sustains 1200 L m-2 h-1 under gravity, against 300 L m-2 h-1 for the bare mesh.",
+      "source_ids": ["s_flux"], "evidence_strength": "strong", "uncertainty": "" },
+    { "id": "c_deg", "role": "result", "text": "98.5% of the adsorbed hexadecane is degraded within 120 min of one-sun illumination.",
+      "source_ids": ["s_deg"], "evidence_strength": "strong", "uncertainty": "" },
+    { "id": "c_concl", "role": "conclusion", "text": "The N-TiO2 mesh separates oil–water mixtures and degrades the adsorbed oil in the same step under solar light.",
+      "source_ids": ["s_cond"], "evidence_strength": "moderate", "uncertainty": "biofouling resistance untested" },
+    { "id": "c_cond", "role": "constraint", "text": "Performance requires one-sun illumination, a 180 nm coating and gravity-driven flow.",
+      "source_ids": ["s_cond"], "evidence_strength": "strong", "uncertainty": "" }
+  ],
+  "relations": [
+    { "id": "r_dope", "from": "e_coat", "to": "e_ros", "type": "causal", "direction": "forward",
+      "label": "N doping", "claim_id": "c_method", "source_ids": ["s_dope"] },
+    { "id": "r_ox", "from": "e_ros", "to": "e_oil", "type": "causal", "direction": "forward",
+      "label": "oxidises", "claim_id": "c_deg", "source_ids": ["s_ox"] }
+  ],
+  "measurements": [
+    { "id": "m_f1", "label": "cycle 1", "value": "1180", "unit": "L m-2 h-1", "condition": "one-sun; gravity", "group": "coated", "source_file": "flux.csv", "source_locator": "row 1" },
+    { "id": "m_f3", "label": "cycle 3", "value": "1190", "unit": "L m-2 h-1", "condition": "one-sun; gravity", "group": "coated", "source_file": "flux.csv", "source_locator": "row 3" },
+    { "id": "m_f5", "label": "cycle 5", "value": "1178", "unit": "L m-2 h-1", "condition": "one-sun; gravity", "group": "coated", "source_file": "flux.csv", "source_locator": "row 5" },
+    { "id": "m_f7", "label": "cycle 7", "value": "1168", "unit": "L m-2 h-1", "condition": "one-sun; gravity", "group": "coated", "source_file": "flux.csv", "source_locator": "row 7" },
+    { "id": "m_f10", "label": "cycle 10", "value": "1155", "unit": "L m-2 h-1", "condition": "one-sun; gravity", "group": "coated", "source_file": "flux.csv", "source_locator": "row 10" },
+    { "id": "m_bare", "label": "bare mesh", "value": "300", "unit": "L m-2 h-1", "condition": "gravity", "group": "bare", "source_file": "study.md", "source_locator": "L29" }
+  ],
+  "panels": [
+    { "id": "p_q", "key": "question", "role": "question", "title": "Question", "order": 1,
+      "entities": ["e_mesh"], "points": ["c_q"], "measurements": [] },
+    { "id": "p_m", "key": "method", "role": "method", "title": "Fabrication", "order": 2,
+      "entities": ["e_step", "e_coat"], "points": ["c_method"], "measurements": [] },
+    { "id": "p_mech", "key": "mechanism", "role": "mechanism", "title": "Mechanism", "order": 3,
+      "entities": ["e_coat", "e_ros", "e_oil"], "points": ["c_deg"], "measurements": [] },
+    { "id": "p_res", "key": "result", "role": "result", "title": "Flux retention over 10 cycles", "order": 4,
+      "entities": [], "points": ["c_flux"], "measurements": ["m_f1", "m_f3", "m_f5", "m_f7", "m_f10"] }
+  ]
+}
