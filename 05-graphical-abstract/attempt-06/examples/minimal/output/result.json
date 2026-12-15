@@ -1,0 +1,316 @@
+{
+  "case_id": "SYN-A-001",
+  "status": "completed",
+  "task_type": "generate",
+  "title": "Solar-driven oil–water separation on an N-doped TiO2 mesh",
+  "summary": "A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.",
+  "key_results": [
+    {
+      "claim_id": "c_wet",
+      "text": "Under one-sun illumination the water contact angle falls to 8° within 60 s, from 152° in air.",
+      "evidence": [
+        "s_wet"
+      ],
+      "status": "supported"
+    },
+    {
+      "claim_id": "c_flux",
+      "text": "The coated mesh sustains 1200 L m-2 h-1 under gravity, against 300 L m-2 h-1 for the bare mesh.",
+      "evidence": [
+        "s_flux"
+      ],
+      "status": "supported"
+    },
+    {
+      "claim_id": "c_deg",
+      "text": "98.5% of the adsorbed hexadecane is degraded within 120 min of one-sun illumination.",
+      "evidence": [
+        "s_deg"
+      ],
+      "status": "supported"
+    },
+    {
+      "claim_id": "c_concl",
+      "text": "The N-TiO2 mesh separates oil–water mixtures and degrades the adsorbed oil in the same step under solar light.",
+      "evidence": [
+        "s_cond"
+      ],
+      "status": "supported"
+    }
+  ],
+  "sources": [
+    {
+      "id": "s_abs",
+      "file": "study.md",
+      "locator": "L10",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_method",
+      "file": "study.md",
+      "locator": "L17",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_wet",
+      "file": "study.md",
+      "locator": "L24",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_flux",
+      "file": "study.md",
+      "locator": "L29",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_deg",
+      "file": "study.md",
+      "locator": "L35",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_dope",
+      "file": "study.md",
+      "locator": "L41",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_ox",
+      "file": "study.md",
+      "locator": "L43",
+      "verification_status": "excerpt_located"
+    },
+    {
+      "id": "s_cond",
+      "file": "study.md",
+      "locator": "L51",
+      "verification_status": "excerpt_located"
+    }
+  ],
+  "uncertainty": [
+    {
+      "item": "claim_uncertainty",
+      "claim_id": "c_concl",
+      "detail": "biofouling resistance untested"
+    },
+    {
+      "source": "neg",
+      "item": "number_not_verified",
+      "detail": {
+        "type": "number_not_verified",
+        "measurement": "m_bare",
+        "value": "300",
+        "file": "study.md",
+        "locator": "L29",
+        "status": "value_at_other_locator",
+        "detail": {
+          "locator": "L29",
+          "note": "value found elsewhere in the file"
+        }
+      }
+    }
+  ],
+  "change_records": null,
+  "artifacts": [
+    {
+      "role": "svg",
+      "name": "graphical_abstract.svg",
+      "bytes": 22800,
+      "sha256": "99dc4c764cba4af0665837378cb3ee6be63aafe250f209d338f0d806a98b2562"
+    },
+    {
+      "role": "png",
+      "name": "graphical_abstract.png",
+      "bytes": 173615,
+      "sha256": "4c20b797cff2532d25f92a435159df0f4f0d72b09ab2464937403db40dc55ae7"
+    },
+    {
+      "role": "pdf",
+      "name": "graphical_abstract.pdf",
+      "bytes": 56145,
+      "sha256": "130cee110b1b36d6c744a6db4893cc36334fa1eaf97b77b30c9995598fd9d03d"
+    }
+  ],
+  "compression": {
+    "kept": 5,
+    "captioned": 2,
+    "dropped": 0,
+    "over_capacity_panels": 0
+  },
+  "validation": {
+    "passed": 18,
+    "failed": 0,
+    "p0_failed": 0,
+    "failed_checks": [],
+    "evidence_ok": true,
+    "evidence_issues": 0
+  },
+  "contract_values": {
+    "case_id": "SYN-A-001",
+    "figure_svg": "figure.svg",
+    "figure_png": "figure.png",
+    "print_pdf": "figure_print.pdf",
+    "status": "completed",
+    "summary": "A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.",
+    "sources": [
+      "study.md:L10",
+      "study.md:L17",
+      "study.md:L24",
+      "study.md:L29",
+      "study.md:L35",
+      "study.md:L41",
+      "study.md:L43",
+      "study.md:L51"
+    ],
+    "uncertainty": [
+      {
+        "item": "claim_uncertainty",
+        "claim_id": "c_concl",
+        "detail": "biofouling resistance untested"
+      },
+      {
+        "source": "neg",
+        "item": "number_not_verified",
+        "detail": {
+          "type": "number_not_verified",
+          "measurement": "m_bare",
+          "value": "300",
+          "file": "study.md",
+          "locator": "L29",
+          "status": "value_at_other_locator",
+          "detail": {
+            "locator": "L29",
+            "note": "value found elsewhere in the file"
+          }
+        }
+      }
+    ],
+    "change_records": null
+  },
+  "outputs": {
+    "case_id": "SYN-A-001",
+    "figure_svg": "figure.svg",
+    "figure_png": "figure.png",
+    "print_pdf": "figure_print.pdf",
+    "status": "completed",
+    "summary": "A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.",
+    "sources": [
+      "study.md:L10",
+      "study.md:L17",
+      "study.md:L24",
+      "study.md:L29",
+      "study.md:L35",
+      "study.md:L41",
+      "study.md:L43",
+      "study.md:L51"
+    ],
+    "uncertainty": [
+      {
+        "item": "claim_uncertainty",
+        "claim_id": "c_concl",
+        "detail": "biofouling resistance untested"
+      },
+      {
+        "source": "neg",
+        "item": "number_not_verified",
+        "detail": {
+          "type": "number_not_verified",
+          "measurement": "m_bare",
+          "value": "300",
+          "file": "study.md",
+          "locator": "L29",
+          "status": "value_at_other_locator",
+          "detail": {
+            "locator": "L29",
+            "note": "value found elsewhere in the file"
+          }
+        }
+      }
+    ],
+    "change_records": null
+  },
+  "contract_type_notes": [],
+  "contract_mapping": [
+    {
+      "field": "case_id",
+      "role": "case_id",
+      "definition": "case identifier string",
+      "value": "SYN-A-001",
+      "action": "filled from the produced result"
+    },
+    {
+      "field": "figure_svg",
+      "role": "svg",
+      "definition": "figure.svg",
+      "value": "figure.svg",
+      "action": "copied artifact to the contract subpath"
+    },
+    {
+      "field": "figure_png",
+      "role": "png",
+      "definition": "figure.png",
+      "value": "figure.png",
+      "action": "copied artifact to the contract subpath"
+    },
+    {
+      "field": "print_pdf",
+      "role": "pdf",
+      "definition": "figure_print.pdf",
+      "value": "figure_print.pdf",
+      "action": "copied artifact to the contract subpath"
+    },
+    {
+      "field": "status",
+      "role": "status",
+      "definition": "one of: completed, partial, failed",
+      "value": "completed",
+      "action": "filled from the produced result"
+    },
+    {
+      "field": "summary",
+      "role": "summary",
+      "definition": "one sentence summary of the figure",
+      "value": "A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.",
+      "action": "filled from the produced result"
+    },
+    {
+      "field": "sources",
+      "role": "sources",
+      "definition": "list of file:locator entries backing the drawn elements",
+      "value": "<list>",
+      "action": "filled from the produced result"
+    },
+    {
+      "field": "uncertainty",
+      "role": "uncertainty",
+      "definition": "list of unresolved or unverified items",
+      "value": "<list>",
+      "action": "filled from the produced result"
+    },
+    {
+      "field": "change_records",
+      "role": "change_records",
+      "definition": "required only when an existing figure is edited",
+      "value": null,
+      "action": "filled from the produced result"
+    }
+  ],
+  "contract_unresolved": [],
+  "evidence_map": {
+    "file": "evidence_map.json",
+    "elements": 26
+  },
+  "limits": {
+    "interface_example_available": false,
+    "note": "official case/result schema was not published to participants; this result follows the case contract as found at run time"
+  },
+  "figure_svg": "figure.svg",
+  "figure_png": "figure.png",
+  "print_pdf": "figure_print.pdf",
+  "contract_conflicts": [],
+  "skill": {
+    "name": "sci-graph-abstract",
+    "version": "3.0.0"
+  }
+}

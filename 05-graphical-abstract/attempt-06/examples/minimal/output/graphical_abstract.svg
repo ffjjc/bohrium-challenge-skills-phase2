@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="750" viewBox="0 0 1200 750" version="1.1">
+  <title>Solar-driven oil–water separation on an N-doped TiO2 mesh</title>
+  <desc>A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,4 L0,8 z" fill="context-stroke"/>
+    </marker>
+    <marker id="arrow-strong" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,4 L0,8 z" fill="context-stroke"/>
+    </marker>
+    <marker id="bar" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto-start-reverse">
+      <path d="M5,0 L5,8" stroke="context-stroke" stroke-width="2"/>
+    </marker>
+    <marker id="dot" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="5" markerHeight="5">
+      <circle cx="3" cy="3" r="2" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <rect id="canvas-bg" x="0" y="0" width="1200" height="750" fill="#ffffff"/>
+  <g id="panel-question" data-role="question" data-title="Question">
+    <rect id="panel-question-bg" x="26" y="118" width="372" height="266" rx="10" fill="#FCFDFF" stroke="#E2E8F0" stroke-width="1"/>
+    <rect id="rect-node-e-mesh" x="128" y="195.54" width="168" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <line id="line-ic-layer" x1="195.88" y1="216.42" x2="228.12" y2="216.42" fill="none" stroke="#4338CA" stroke-width="0.7"/>
+    <line id="line-ic-layer-2" x1="195.88" y1="222.66" x2="228.12" y2="222.66" fill="none" stroke="#4338CA" stroke-width="0.7"/>
+    <rect id="rect-ic-body" x="195.88" y="210.18" width="32.24" height="18.72" rx="3" fill="#E0E7FF" stroke="#4338CA" stroke-width="1"/>
+    <line id="line-prule-question" x1="62" y1="145" x2="92" y2="145" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+    <text id="text-ptitle-question" x="62" y="140" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="11.6" font-weight="700" fill="#0F172A" text-anchor="start"><tspan x="62" dy="0">Question</tspan></text>
+    <circle id="circle-porder-question" cx="41.5" cy="130.5" r="7.5" fill="#DBEAFE" stroke="#2563EB" stroke-width="0.8"/>
+    <text id="text-elab-e-mesh" x="212" y="284.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="9" font-weight="400" fill="#0F172A" text-anchor="middle"><tspan x="212" dy="0">Stainless mesh</tspan></text>
+    <text id="text-note-c-q" x="40" y="313.74" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="10.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="40" dy="0">Can an oil–water separation mesh also degrade the oil it adsorbs, using</tspan><tspan x="40" dy="13.46">only solar light?</tspan></text>
+    <text id="text-porder-num-question" x="49" y="141.2" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.8" font-weight="700" fill="#1D4ED8" text-anchor="middle"><tspan x="49" dy="0">1</tspan></text>
+  </g>
+  <g id="panel-method" data-role="method" data-title="Fabrication">
+    <rect id="panel-method-bg" x="414" y="118" width="372" height="266" rx="10" fill="#FCFDFF" stroke="#E2E8F0" stroke-width="1"/>
+    <rect id="rect-node-e-coat" x="428" y="195.54" width="152" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <rect id="rect-node-e-step" x="620" y="195.54" width="152" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <circle id="circle-ic-step" cx="696" cy="219.54" r="8.84" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.2"/>
+    <ellipse id="ellipse-ic-grain-0" cx="496.2" cy="215.38" rx="4.42" ry="2.6" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-1" cx="504.52" cy="213.56" rx="4.42" ry="2.6" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-2" cx="512.32" cy="216.42" rx="4.42" ry="2.6" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-3" cx="499.32" cy="224.22" rx="4.42" ry="2.6" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-4" cx="508.68" cy="225.26" rx="4.42" ry="2.6" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <line id="line-ic-head-a" x1="691.84" y1="215.9" x2="699.12" y2="219.54" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <line id="line-ic-head-b" x1="699.12" y1="219.54" x2="691.84" y2="223.18" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <line id="line-ic-shaft" x1="692.36" y1="219.54" x2="699.12" y2="219.54" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <line id="line-prule-method" x1="450" y1="145" x2="480" y2="145" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+    <text id="text-ptitle-method" x="450" y="140" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="11.6" font-weight="700" fill="#0F172A" text-anchor="start"><tspan x="450" dy="0">Fabrication</tspan></text>
+    <circle id="circle-porder-method" cx="429.5" cy="130.5" r="7.5" fill="#DBEAFE" stroke="#2563EB" stroke-width="0.8"/>
+    <text id="text-elab-e-coat" x="504" y="284.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="9" font-weight="400" fill="#0F172A" text-anchor="middle"><tspan x="504" dy="0">N-TiO2 coating</tspan></text>
+    <text id="text-elab-e-step" x="696" y="284.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="9" font-weight="400" fill="#0F172A" text-anchor="middle"><tspan x="696" dy="0">Dip-coat ×3</tspan></text>
+    <text id="text-note-c-method" x="428" y="313.74" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="10.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="428" dy="0">Three dip-coatings in peroxo-titania sol, annealed at 400 °C in NH3/N2,</tspan><tspan x="428" dy="13.46">give a 180 nm N-doped TiO2 layer on the mesh.</tspan></text>
+    <text id="text-porder-num-method" x="437" y="141.2" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.8" font-weight="700" fill="#1D4ED8" text-anchor="middle"><tspan x="437" dy="0">2</tspan></text>
+  </g>
+  <g id="panel-mechanism" data-role="mechanism" data-title="Mechanism">
+    <rect id="panel-mechanism-bg" x="802" y="118" width="372" height="266" rx="10" fill="#FCFDFF" stroke="#E2E8F0" stroke-width="1"/>
+    <rect id="rect-node-e-coat-2" x="816" y="195.54" width="80" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <rect id="rect-node-e-oil" x="948" y="195.54" width="80" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <rect id="rect-node-e-ros" x="1080" y="195.54" width="80" height="96" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.1"/>
+    <circle id="circle-ic-atom-0" cx="1111.84" cy="221.94" r="3.84" fill="#FDE68A" stroke="#B45309" stroke-width="0.9"/>
+    <circle id="circle-ic-atom-1" cx="1120" cy="214.26" r="3.84" fill="#FDE68A" stroke="#B45309" stroke-width="0.9"/>
+    <circle id="circle-ic-atom-2" cx="1128.16" cy="222.42" r="3.84" fill="#FDE68A" stroke="#B45309" stroke-width="0.9"/>
+    <circle id="circle-ic-cargo-0" cx="985.36" cy="217.62" r="1.32" fill="#B45309" stroke="none" stroke-width="0"/>
+    <circle id="circle-ic-cargo-1" cx="990.4" cy="218.82" r="1.32" fill="#B45309" stroke="none" stroke-width="0"/>
+    <circle id="circle-ic-cargo-2" cx="988" cy="222.18" r="1.32" fill="#B45309" stroke="none" stroke-width="0"/>
+    <circle id="circle-ic-lumen" cx="988" cy="219.54" r="7.2" fill="#FFFFFF" stroke="#64748B" stroke-width="0.5"/>
+    <circle id="circle-ic-vesicle" cx="988" cy="219.54" r="10.56" fill="#E5E7EB" stroke="#64748B" stroke-width="1"/>
+    <ellipse id="ellipse-ic-grain-0-2" cx="848.8" cy="215.7" rx="4.08" ry="2.4" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-1-2" cx="856.48" cy="214.02" rx="4.08" ry="2.4" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-2-2" cx="863.68" cy="216.66" rx="4.08" ry="2.4" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-3-2" cx="851.68" cy="223.86" rx="4.08" ry="2.4" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <ellipse id="ellipse-ic-grain-4-2" cx="860.32" cy="224.82" rx="4.08" ry="2.4" fill="#E5E7EB" stroke="#64748B" stroke-width="0.7"/>
+    <line id="line-ic-bond-0" x1="1111.84" y1="221.94" x2="1120" y2="214.26" fill="none" stroke="#B45309" stroke-width="1.4"/>
+    <line id="line-ic-bond-1" x1="1120" y1="214.26" x2="1128.16" y2="222.42" fill="none" stroke="#B45309" stroke-width="1.4"/>
+    <path id="arrow-rel-r-dope" d="M 896 243.54 Q 988 367.54 1080 243.54" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)" data-relation-id="r_dope" data-relation-type="causal"/>
+    <line id="arrow-rel-r-ox" x1="1080" y1="243.54" x2="1028" y2="243.54" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrow)" data-relation-id="r_ox" data-relation-type="causal"/>
+    <rect id="rect-rellab-bg-r-dope" x="970.5" y="309.54" width="35" height="10.66" rx="2" fill="#FFFFFF" stroke="none" stroke-width="0" opacity="0.95"/>
+    <rect id="rect-rellab-bg-r-ox" x="1037.5" y="229.88" width="33" height="10.66" rx="2" fill="#FFFFFF" stroke="none" stroke-width="0" opacity="0.95"/>
+    <text id="text-rellab-r-dope" x="988" y="317.33" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#1D4ED8" text-anchor="middle"><tspan x="988" dy="0">N doping</tspan></text>
+    <text id="text-rellab-r-ox" x="1054" y="237.67" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#1D4ED8" text-anchor="middle"><tspan x="1054" dy="0">oxidises</tspan></text>
+    <line id="line-prule-mechanism" x1="838" y1="145" x2="868" y2="145" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+    <text id="text-ptitle-mechanism" x="838" y="140" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="11.6" font-weight="700" fill="#0F172A" text-anchor="start"><tspan x="838" dy="0">Mechanism</tspan></text>
+    <circle id="circle-porder-mechanism" cx="817.5" cy="130.5" r="7.5" fill="#DBEAFE" stroke="#2563EB" stroke-width="0.8"/>
+    <text id="text-elab-e-coat-2" x="856" y="284.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="9" font-weight="400" fill="#0F172A" text-anchor="middle"><tspan x="856" dy="0">N-TiO2 coating</tspan></text>
+    <text id="text-elab-e-oil" x="988" y="284.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="9" font-weight="400" fill="#0F172A" text-anchor="middle"><tspan x="988" dy="0">Adsorbed oil</tspan></text>
+    <text id="text-elab-e-ros" x="1120" y="284.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="9" font-weight="400" fill="#0F172A" text-anchor="middle"><tspan x="1120" dy="0">Superoxide O2•−</tspan></text>
+    <text id="text-note-c-deg" x="816" y="313.74" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="10.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="816" dy="0">98.5% of the adsorbed hexadecane is degraded within 120 min of</tspan><tspan x="816" dy="13.46">one-sun illumination.</tspan></text>
+    <text id="text-porder-num-mechanism" x="825" y="141.2" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.8" font-weight="700" fill="#1D4ED8" text-anchor="middle"><tspan x="825" dy="0">3</tspan></text>
+  </g>
+  <g id="panel-result" data-role="result" data-title="Flux retention over 10 cycles">
+    <rect id="panel-result-bg" x="26" y="400" width="1148" height="250" rx="10" fill="#FCFDFF" stroke="#E2E8F0" stroke-width="1"/>
+    <line id="line-axis-x" x1="94" y1="545.4" x2="1144" y2="545.4" fill="none" stroke="#334155" stroke-width="1"/>
+    <line id="line-axis-y" x1="94" y1="462" x2="94" y2="545.4" fill="none" stroke="#334155" stroke-width="1"/>
+    <line id="line-grid" x1="94" y1="545.4" x2="1144" y2="545.4" fill="none" stroke="#EEF2F7" stroke-width="1"/>
+    <line id="line-grid-2" x1="94" y1="524.55" x2="1144" y2="524.55" fill="none" stroke="#EEF2F7" stroke-width="1"/>
+    <line id="line-grid-3" x1="94" y1="503.7" x2="1144" y2="503.7" fill="none" stroke="#EEF2F7" stroke-width="1"/>
+    <line id="line-grid-4" x1="94" y1="482.85" x2="1144" y2="482.85" fill="none" stroke="#EEF2F7" stroke-width="1"/>
+    <line id="line-grid-5" x1="94" y1="462" x2="1144" y2="462" fill="none" stroke="#EEF2F7" stroke-width="1"/>
+    <rect id="rect-bar-0" x="133.38" y="462.7" width="131.25" height="82.7" rx="1.5" fill="#1D4ED8" stroke="none" stroke-width="0" data-bar-value="1180" data-measurement-id="m_f1" data-baseline="545.40" data-px-per-unit="0.070084" data-bar-index="0" data-value-zero="545.40"/>
+    <rect id="rect-bar-1" x="343.38" y="462" width="131.25" height="83.4" rx="1.5" fill="#1D4ED8" stroke="none" stroke-width="0" data-bar-value="1190" data-measurement-id="m_f3" data-baseline="545.40" data-px-per-unit="0.070084" data-bar-index="1" data-value-zero="545.40"/>
+    <rect id="rect-bar-2" x="553.38" y="462.84" width="131.25" height="82.56" rx="1.5" fill="#1D4ED8" stroke="none" stroke-width="0" data-bar-value="1178" data-measurement-id="m_f5" data-baseline="545.40" data-px-per-unit="0.070084" data-bar-index="2" data-value-zero="545.40"/>
+    <rect id="rect-bar-3" x="763.38" y="463.54" width="131.25" height="81.86" rx="1.5" fill="#1D4ED8" stroke="none" stroke-width="0" data-bar-value="1168" data-measurement-id="m_f7" data-baseline="545.40" data-px-per-unit="0.070084" data-bar-index="3" data-value-zero="545.40"/>
+    <rect id="rect-bar-4" x="973.38" y="464.45" width="131.25" height="80.95" rx="1.5" fill="#1D4ED8" stroke="none" stroke-width="0" data-bar-value="1155" data-measurement-id="m_f10" data-baseline="545.40" data-px-per-unit="0.070084" data-bar-index="4" data-value-zero="545.40"/>
+    <text id="text-barlab-0" x="199" y="558.4" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="middle"><tspan x="199" dy="0">cycle 1</tspan></text>
+    <text id="text-barlab-1" x="409" y="558.4" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="middle"><tspan x="409" dy="0">cycle 3</tspan></text>
+    <text id="text-barlab-2" x="619" y="558.4" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="middle"><tspan x="619" dy="0">cycle 5</tspan></text>
+    <text id="text-barlab-3" x="829" y="558.4" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="middle"><tspan x="829" dy="0">cycle 7</tspan></text>
+    <text id="text-barlab-4" x="1039" y="558.4" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="middle"><tspan x="1039" dy="0">cycle 10</tspan></text>
+    <text id="text-barval-0" x="199" y="457.7" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="middle" data-role="bar_value_label" data-bar-id="rect-bar-0" data-measurement-id="m_f1" data-value="1180"><tspan x="199" dy="0">1180</tspan></text>
+    <text id="text-barval-1" x="409" y="457" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="middle" data-role="bar_value_label" data-bar-id="rect-bar-1" data-measurement-id="m_f3" data-value="1190"><tspan x="409" dy="0">1190</tspan></text>
+    <text id="text-barval-2" x="619" y="457.84" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="middle" data-role="bar_value_label" data-bar-id="rect-bar-2" data-measurement-id="m_f5" data-value="1178"><tspan x="619" dy="0">1178</tspan></text>
+    <text id="text-barval-3" x="829" y="458.54" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="middle" data-role="bar_value_label" data-bar-id="rect-bar-3" data-measurement-id="m_f7" data-value="1168"><tspan x="829" dy="0">1168</tspan></text>
+    <text id="text-barval-4" x="1039" y="459.45" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="middle" data-role="bar_value_label" data-bar-id="rect-bar-4" data-measurement-id="m_f10" data-value="1155"><tspan x="1039" dy="0">1155</tspan></text>
+    <text id="text-tick" x="88" y="548.6" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#64748B" text-anchor="end"><tspan x="88" dy="0">0</tspan></text>
+    <text id="text-tick-2" x="88" y="527.75" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#64748B" text-anchor="end"><tspan x="88" dy="0">297.5</tspan></text>
+    <text id="text-tick-3" x="88" y="506.9" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#64748B" text-anchor="end"><tspan x="88" dy="0">595</tspan></text>
+    <text id="text-tick-4" x="88" y="486.05" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#64748B" text-anchor="end"><tspan x="88" dy="0">892.5</tspan></text>
+    <text id="text-tick-5" x="88" y="465.2" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#64748B" text-anchor="end"><tspan x="88" dy="0">1190</tspan></text>
+    <text id="text-unit" x="46" y="455" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8" font-weight="400" fill="#64748B" text-anchor="start"><tspan x="46" dy="0">L m-2 h-1</tspan></text>
+    <line id="line-prule-result" x1="62" y1="427" x2="92" y2="427" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+    <text id="text-ptitle-result" x="62" y="422" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="11.6" font-weight="700" fill="#0F172A" text-anchor="start"><tspan x="62" dy="0">Flux retention over 10 cycles</tspan></text>
+    <circle id="circle-porder-result" cx="41.5" cy="412.5" r="7.5" fill="#DBEAFE" stroke="#2563EB" stroke-width="0.8"/>
+    <text id="text-note-c-flux" x="40" y="599.6" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="10.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="40" dy="0">The coated mesh sustains 1200 L m-2 h-1 under gravity, against 300 L m-2 h-1 for the bare mesh.</tspan></text>
+    <text id="text-porder-num-result" x="49" y="423.2" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.8" font-weight="700" fill="#1D4ED8" text-anchor="middle"><tspan x="49" dy="0">4</tspan></text>
+  </g>
+  <g id="layer-free">
+    <line id="line-footer-rule" x1="26" y1="680" x2="1174" y2="680" fill="none" stroke="#CBD5E1" stroke-width="1"/>
+    <line id="line-title-rule" x1="26" y1="54" x2="1174" y2="54" fill="none" stroke="#1D4ED8" stroke-width="2"/>
+    <line id="line-relation-legend-arrow-solid-" x1="26" y1="732.2" x2="48" y2="732.2" fill="none" stroke="#1D4ED8" stroke-width="1.6"/>
+    <line id="line-relation-legend-arrow-solid--2" x1="48" y1="732.2" x2="43" y2="729" fill="none" stroke="#1D4ED8" stroke-width="1.5"/>
+    <line id="line-relation-legend-arrow-solid--3" x1="48" y1="732.2" x2="43" y2="735.4" fill="none" stroke="#1D4ED8" stroke-width="1.5"/>
+    <text id="text-caption-line" x="26" y="709.4" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="26" dy="0">Also noted: Under one-sun illumination the water contact angle falls to 8° within 60 s, from 152° in air.</tspan></text>
+    <text id="text-conditions" x="26" y="696" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.8" font-weight="400" fill="#334155" text-anchor="start"><tspan x="26" dy="0">Conditions: Performance requires one-sun illumination, a 180 nm coating and gravity-driven flow.</tspan></text>
+    <text id="text-provenance" x="1174" y="696" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#64748B" text-anchor="end"><tspan x="1174" dy="0">Sources: 8 located excerpts · element map in evidence_map.json</tspan></text>
+    <text id="text-relation-legend-arrow-solid-" x="54" y="735" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="8.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="54" dy="0">Causal / directional</tspan></text>
+    <text id="text-takeaway" x="26" y="72" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="11.2" font-weight="400" fill="#334155" text-anchor="start"><tspan x="26" dy="0">A dip-coated N-TiO2 mesh separates oil–water mixtures under one-sun light and oxidises the adsorbed oil in the same step.</tspan></text>
+    <text id="text-title" x="26" y="42" font-family="Arial, Helvetica, &#39;Noto Sans&#39;, &#39;DejaVu Sans&#39;, sans-serif" font-size="20" font-weight="700" fill="#0F172A" text-anchor="start"><tspan x="26" dy="0">Solar-driven oil–water separation on an N-doped TiO2 mesh</tspan></text>
+  </g>
+</svg>
