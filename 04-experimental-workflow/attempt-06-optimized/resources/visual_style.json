@@ -1,0 +1,27 @@
+{
+  "schema": "sciworkflow/visual-style/v1",
+  "note": "Defaults for publication-style figures. Overridable per case by the semantic spec.",
+  "font_stack": ["Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "DejaVu Sans", "sans-serif"],
+  "font_sizes": {"title": 18, "node": 12, "edge_label": 11, "legend": 11, "group": 11},
+  "colors": {
+    "ink": "#1b1b1b",
+    "muted": "#5b5b5b",
+    "box_fill": "#f7f9fc",
+    "box_stroke": "#33507a",
+    "step_fill": "#eef4ee",
+    "step_stroke": "#3c6b4a",
+    "group_fill": "#fbfbfd",
+    "group_stroke": "#c9cfe0",
+    "canvas": "#ffffff"
+  },
+  "stroke_widths": {"node": 1.6, "edge": 1.6, "group": 1.0},
+  "minimum_font_size": 10,
+  "canvas": {"default_width": 1200, "default_height": 800, "margin": 40},
+  "encoding_policy": "Colour is never the only channel: each relation type also differs by line dash and arrow head, and a legend row is emitted for every type that actually appears.",
+  "readability": {
+    "min_label_font": 10,
+    "max_lines_per_node": 3,
+    "min_gap_between_nodes": 8,
+    "warn_if_text_wider_than_box": true
+  }
+}
