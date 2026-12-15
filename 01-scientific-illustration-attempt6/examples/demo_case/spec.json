@@ -1,0 +1,25 @@
+{
+  "title": "mTORC1 control of autophagosome initiation",
+  "subtitle": "EXAMPLE - synthetic teaching case, not an official evaluation case",
+  "task_type": "generate",
+  "layout": {"mode": "layered", "direction": "LR"},
+  "entities": [
+    {"id": "starvation", "label": "Amino-acid starvation", "category": "stimulus", "evidence": ["EVD-0002"]},
+    {"id": "mtorc1", "label": "mTORC1", "category": "complex", "evidence": ["EVD-0001"]},
+    {"id": "ulk1", "label": "ULK1 complex", "category": "complex", "evidence": ["EVD-0001", "EVD-0002"]},
+    {"id": "beclin1", "label": "Beclin-1", "category": "protein", "evidence": ["EVD-0003"]},
+    {"id": "autophagosome", "label": "Autophagosome", "category": "organelle", "evidence": ["EVD-0003", "EVD-0004"]},
+    {"id": "lysosome", "label": "Lysosome", "category": "organelle", "evidence": ["EVD-0004"]},
+    {"id": "degradation", "label": "Cargo degradation", "category": "outcome", "evidence": ["EVD-0004"]}
+  ],
+  "relations": [
+    {"source": "mtorc1", "target": "ulk1", "type": "inhibition", "label": "phosphorylation", "evidence": ["EVD-0001"]},
+    {"source": "starvation", "target": "ulk1", "type": "activation", "evidence": ["EVD-0002"]},
+    {"source": "ulk1", "target": "beclin1", "type": "modification", "label": "phosphorylation", "evidence": ["EVD-0003"]},
+    {"source": "ulk1", "target": "autophagosome", "type": "activation", "label": "promotes formation", "evidence": ["EVD-0003"]},
+    {"source": "autophagosome", "target": "lysosome", "type": "binding", "label": "fusion", "evidence": ["EVD-0004"]},
+    {"source": "lysosome", "target": "degradation", "type": "transformation", "evidence": ["EVD-0004"]}
+  ],
+  "legend": {"relations": true, "categories": true, "position": "bottom"},
+  "export": {"preset": "double_column", "dpi": 600}
+}
