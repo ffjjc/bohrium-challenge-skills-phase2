@@ -27,6 +27,7 @@ scripts/validate_deck.py     结构与版式校验
 scripts/validate_evidence.py 数值/单位/归属/因果/图表校验
 scripts/validate_pptx_content.py 成品文本/表格/图表/备注反向核验
 scripts/validate_integrity.py 最终页数字绑定、条件保留与跨页一致性
+scripts/validate_figure_integrity.py 嵌入图片与原图号/证据来源一致性
 scripts/compose_result_data.py 页级溯源与 evidence_map
 scripts/finalize_result.py   按契约组装 result.json
 scripts/win_com_render.ps1   Windows 渲染兜底
@@ -35,4 +36,4 @@ examples/minimal-example.md  完整示例
 assets/notesMaster.xml       模板缺备注母版时的兜底部件
 ```
 
-版本 V2.0.0（2026-12-15，独立第五次提交候选，基于 V1.2.0 的公开方法继续开发）。运行环境与限制见 `SUBMISSION.md`。
+版本 V3.0.0（2026-12-15，基于 V2.0.0 深化的独立候选）。运行环境与限制见 `SUBMISSION.md`。

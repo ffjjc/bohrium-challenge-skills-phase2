@@ -28,6 +28,7 @@ def main():
     ap.add_argument("--science", default=None)
     ap.add_argument("--content", default=None)
     ap.add_argument("--integrity", default=None)
+    ap.add_argument("--figures", default=None)
     ap.add_argument("--render", default=None)
     ap.add_argument("--out", required=True)
     ap.add_argument("--evidence-map", default=None)
@@ -46,6 +47,7 @@ def main():
     science = load(args.science, {})
     content = load(args.content, {})
     integrity = load(args.integrity, {})
+    figures = load(args.figures, {})
     render = load(args.render, {})
 
     by_slide = {}
@@ -136,6 +138,10 @@ def main():
         problems.append("pptx content validation: %s" % content.get("status"))
     if integrity and integrity.get("status") != "pass":
         problems.append("slide integrity validation: %s" % integrity.get("status"))
+    if figures and figures.get("status") != "pass":
+        problems.append("figure integrity validation: %s" % figures.get("status"))
+    if build and build.get("timing_ok") is False:
+        problems.append("speaking time plan does not match target duration")
     if render.get("status") != "success":
         problems.append("render failed: %s" % render.get("status"))
     elif render.get("page_count_match") is not True:
@@ -185,6 +191,8 @@ def main():
         data["uncertainty"].append("pptx content: %s" % i.get("code"))
     for i in (integrity or {}).get("issues", []) or []:
         data["uncertainty"].append("slide integrity: %s (%s)" % (i.get("code"), i.get("detail")))
+    for i in (figures or {}).get("issues", []) or []:
+        data["uncertainty"].append("figure integrity: %s (%s)" % (i.get("code"), i.get("detail")))
     if args.evidence_map:
         emap = {"schema": "paper2deck/slide-evidence-map/v1", "case_id": plan.get("case_id"),
                 "source_files": [idx.get("source") for idx in indexes],

@@ -155,9 +155,13 @@ def run_stage(name, args):
         r4 = call("validate_integrity.py", "--pptx", os.path.join(work, "deck.pptx"),
                   "--claims", claims, *ev_args,
                   "--out", os.path.join(work, "integrity_validation.json"))
-        r = {"deck": r1, "evidence": r2, "content": r3, "integrity": r4}
+        r5 = call("validate_figure_integrity.py", "--pptx", os.path.join(work, "deck.pptx"),
+                  "--claims", claims, *ev_args,
+                  "--out", os.path.join(work, "figure_integrity_validation.json"))
+        r = {"deck": r1, "evidence": r2, "content": r3, "integrity": r4, "figures": r5}
     elif name == "compose":
         integrity = os.path.join(work, "integrity_validation.json")
+        figures = os.path.join(work, "figure_integrity_validation.json")
         r = call("compose_result_data.py",
                  "--plan", plan, "--claims", claims,
                  *sum([["--evidence", os.path.join(work, d, "evidence_index.json")] for d in sorted(os.listdir(work))
@@ -167,6 +171,7 @@ def run_stage(name, args):
                  "--science", os.path.join(work, "science_validation.json"),
                  "--content", os.path.join(work, "content_validation.json"),
                  "--integrity", integrity,
+                 "--figures", figures,
                  "--render", os.path.join(work, "render", "render_manifest.json"),
                  "--out", os.path.join(work, "result_data.json"),
                  "--evidence-map", os.path.join(work, "evidence_map.json"))

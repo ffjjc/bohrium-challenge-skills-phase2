@@ -1,2 +1,2 @@
-https://github.com/ffjjc/bohrium-challenge-skills-phase2/tree/q06-attempt5-independent/06-paper-to-ppt
+https://github.com/ffjjc/bohrium-challenge-skills-phase2/tree/q06-v3.0.0/06-paper-to-ppt
 SKILL.md
