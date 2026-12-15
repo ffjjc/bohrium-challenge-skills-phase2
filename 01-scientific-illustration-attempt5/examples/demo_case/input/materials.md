@@ -1,0 +1,1 @@
+Under nutrient-rich conditions, mTORC1 phosphorylates ULK1 and inhibits the ULK1 complex. Amino-acid starvation releases this inhibition and activates the ULK1 complex. The active ULK1 complex phosphorylates Beclin-1 and promotes the formation of the autophagosome. Autophagosomes fuse with lysosomes to degrade cargo.

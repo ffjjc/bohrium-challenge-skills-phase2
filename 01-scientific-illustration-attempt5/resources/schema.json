@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/scidiagram/authoring-spec-1.0.json",
+  "title": "SciDiagram authoring spec",
+  "description": "The document the agent writes before building a figure. Only title is required; everything else has defaults.",
+  "type": "object",
+  "required": ["title"],
+  "additionalProperties": true,
+  "properties": {
+    "title": {"type": "string", "maxLength": 160},
+    "subtitle": {"type": "string", "maxLength": 200},
+    "task_type": {"enum": ["generate", "edit", "reproduce", "chart"]},
+    "layout": {
+      "type": "object",
+      "properties": {
+        "mode": {"enum": ["layered", "flow", "panels", "chart"]},
+        "direction": {"enum": ["LR", "TB"]},
+        "columns": {"type": "integer", "minimum": 1, "maximum": 8},
+        "spacing": {"type": "object"},
+        "constraints": {"type": "array", "items": {"type": "object"}},
+        "panels": {"type": "array", "items": {"type": "object"}}
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.\\-]*$"},
+          "label": {"type": "string"},
+          "type": {"enum": ["compartment", "stage", "cluster", "condition"]}
+        }
+      }
+    },
+    "panels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {"id": {"type": "string"}, "title": {"type": "string"}}
+      }
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "properties": {
+          "id": {"type": "string"},
+          "label": {"type": "string"},
+          "category": {"type": "string", "description": "one of resources/styles.json categories; unknown values fall back with IR011"},
+          "group": {"type": "string"},
+          "panel": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string", "pattern": "^EVD-[0-9]{4}$"}},
+          "confidence": {"enum": ["supported", "inferred", "unsupported", "conflict", "unknown"]},
+          "value": {"type": ["number", "string"]},
+          "unit": {"type": "string"},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "target", "type"],
+        "properties": {
+          "id": {"type": "string"},
+          "source": {"type": "string"},
+          "target": {"type": "string"},
+          "type": {"type": "string", "description": "activation, inhibition, binding, sequence, transport, modification, regulation, feedback, coexpression, membership, association"},
+          "label": {"type": "string"},
+          "evidence": {"type": "array", "items": {"type": "string", "pattern": "^EVD-[0-9]{4}$"}},
+          "confidence": {"enum": ["supported", "inferred", "unsupported", "conflict", "unknown"]},
+          "strength": {"type": ["string", "number"]}
+        }
+      }
+    },
+    "data": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "properties": {
+          "id": {"type": "string"},
+          "path": {"type": "string", "description": "relative to the input directory"},
+          "chart": {"enum": ["bar", "line", "scatter"]},
+          "category_column": {"type": "string"},
+          "value_columns": {"type": "array", "items": {"type": "string"}},
+          "title": {"type": "string"},
+          "y_label": {"type": "string"},
+          "y_unit": {"type": "string"},
+          "show_values": {"type": "boolean"},
+          "colors": {"type": "object"},
+          "units": {"type": "object"},
+          "error_bars": {"type": "object"}
+        }
+      }
+    },
+    "legend": {
+      "type": "object",
+      "properties": {
+        "relations": {"type": "boolean"},
+        "categories": {"type": "boolean"},
+        "position": {"enum": ["bottom", "right", "none"]}
+      }
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["statement"],
+        "properties": {
+          "id": {"type": "string"},
+          "statement": {"type": "string"},
+          "kind": {"enum": ["conflict", "missing_source", "inference", "layout", "font", "data", "other"]},
+          "affects": {"type": "array", "items": {"type": "string"}},
+          "evidence": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "properties": {
+        "preset": {"enum": ["default", "single_column", "double_column", "slide", "canvas_1200"]},
+        "dpi": {"type": "integer", "minimum": 72, "maximum": 600},
+        "formats": {"type": "array", "items": {"enum": ["svg", "png", "pdf"]}},
+        "width_mm": {"type": "number"},
+        "font_family": {"enum": ["sans", "serif", "mono"]},
+        "background": {"type": "string"}
+      }
+    }
+  }
+}
