@@ -2,10 +2,13 @@
 
 Evidence-grounded academic presentation generation and editing, packaged as a Skill.
 
-The point of the skill is not that it can produce slides — generators do that — but that the
-slides it produces can be checked. Every finding on a slide is a sentence the source paper
-states, every number matches the source, every edit lands on one object, and each of those
-claims is verified against the artifact rather than asserted in a report.
+The point of the skill is that the slides it produces can be checked. A finding on a slide is a
+sentence the source paper states, or a summary/translation recorded against the evidence it
+came from; every number is matched against the source; every edit names one object and the
+attribute it may change. Each of those is checked against the produced artifact rather than
+asserted in a report. What the checks cannot settle — semantic entailment, a non-numeric
+caption claim, and any visual verdict without a real renderer — is reported as `needs_review`,
+`BLOCKED` or unverified instead of being counted as passed; `SKILL.md` lists those limits.
 
 ## Quick start
 
@@ -22,8 +25,8 @@ Outputs: `result.json` (contract-driven), `presentation.pptx`, `presentation.pdf
 ## Pipeline
 
 ```
-probe -> contract -> evidence -> inspect template/deck -> plan
-      -> generate | edit -> render -> validate -> bounded repair -> publish
+probe -> contract -> evidence -> inspect template/deck -> plan (agent or deterministic)
+      -> generate | edit -> render -> validate -> bounded repair -> publish -> re-validate result.json
 ```
 
 | Stage | Module | What it establishes |

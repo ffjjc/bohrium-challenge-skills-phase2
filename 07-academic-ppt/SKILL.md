@@ -38,39 +38,112 @@ export and per-slide PNGs are the artifacts. The entry point is also importable:
 Inputs are read, never modified: the supplied deck is copied before any edit, and the
 original is kept as a named version.
 
+## Execution order
+
+1. read the real inputs (`case.json` plus `material.json` and `artifacts/slide-workorder.json`
+   when present) and the supplied template or deck;
+2. extract the evidence ledger (page, section, bounding box, numbers and units);
+3. plan: an agent plans semantically, or the deterministic planner is used as a fallback;
+4. validate the plan against the ledger (unknown evidence ids, untraceable numbers, slide
+   count, language);
+5. generate natively on the template's layouts, or edit the one authorised object;
+6. render for real (PowerPoint COM, LibreOffice, or the runtime's renderer);
+7. validate science, scope and visuals;
+8. publish `result.json` and re-validate the published file against the contract.
+
+### Agent-side planning interface
+
+An agent running in the harness can own step 3 instead of accepting rule-based selection:
+
+```bash
+python scripts/planning_api.py prepare --case /input/case.json --work /app/work
+python scripts/planning_api.py revise  --work /app/work --plan /app/work/revised-plan.json
+python scripts/planning_api.py execute --case /input/case.json --work /app/work \
+        --out /app/output --plan /app/work/revised-plan.json
+```
+
+`prepare` writes `planning-brief.json`: every evidence record with id, section, page, quote
+and numeric values, the template layouts, and the plan schema. `revise` accepts a plan whose
+slides carry `role`, `title`, `claim`, `bullets`, `evidence_ids` and a `transform` of
+`verbatim`, `summarize`, `translate` or `restructure`; a verbatim claim must occur in the
+cited text, a summarised or translated claim must keep every number inside the cited
+evidence, and the slide count and language must match the request. A plan that fails these
+checks is rejected with the list of problems and nothing is rendered. `execute` runs
+prepare, revises the plan and then the full native pipeline with `--plan`. Without a plan
+the deterministic planner is used unchanged, so the agent path is optional rather than a
+replacement.
+
 ## The output contract is discovered, not assumed
 
 `material.json` and `artifacts/slide-workorder.json` next to `case.json` are read when the
 runtime supplies them, so material paths and requirements are found even when `case.json`
-carries none. Nested `required` keys inside an object or array item are checked and reported.
+carries none.
 
 `case.json` carries an `output_contract` whose shape varies between cases: a `fields` map, a
 flat `{"field": "type"}` shorthand, a bare list of required names, or nothing at all. The
 official public interface example names seven root fields — `case_id`, `status`,
-`editable_source`, `export_artifact`, `content_map`, `compliance_checks`, `exceptions` — and
-those names are supported explicitly with the same artifacts mapped onto them.
-`scripts/contract_adapter.py` normalises all of these, maps canonical values onto the field
-names the case declares, and never invents a name the case did not declare. A declared field
-that cannot be filled is emitted as `null` and reported, and the run is downgraded from
-`success` to `partial` rather than claiming a conformant result.
+`editable_source`, `export_artifact`, `content_map`, `compliance_checks`, `exceptions` — as
+a plain list of names; those names are supported explicitly with the artifacts mapped onto
+them, and the descriptive list is treated as a list of required fields rather than as a JSON
+Schema.
 
-## The three guarantees, and what enforces each
+When the contract is a schema (nested `properties`/`fields`, `items`, `required`, `type`,
+`enum`, `additionalProperties`, `nullable`), `scripts/contract_adapter.py` validates the result
+recursively: object properties, array items, nested `required` keys, type mismatches,
+enumeration violations, disallowed additional properties and `null` in a non-nullable field
+are all reported with their JSON path. A declared field that cannot be filled is emitted as
+`null` and reported, and the run is downgraded from `success` to `partial`. The `result.json`
+that was written is re-read and validated again after publication; if it fails, the status is
+downgraded and the problems are recorded in `_meta.run.contract_problems`.
 
-**Claims are verbatim.** `scripts/evidence_ledger.py` extracts passages with page and
-bounding box, splits them into sentences, and records their numeric values and units.
-`scripts/slide_planner.py` selects sentences by score and copies them; it never paraphrases.
-A sentence is truncated only when it exceeds the box, and an expression is kept whole rather
-than cut mid-formula. Every slide records the evidence ids it used.
+## What is checked, and what is not
 
-**Numbers match the source.** `scripts/validate.py` re-parses every number in the finished
-deck and requires a matching value and unit in the ledger, with the unit conversions listed
-in `config/defaults.json`. A number already present in a supplied deck counts as sourced by
-that deck. Anything else is a P0 defect.
+**Claims.** `scripts/evidence_ledger.py` extracts passages with page and bounding box, splits
+them into sentences, and records their numeric values and units. The deterministic planner
+copies a source sentence whole; it never paraphrases, and a sentence longer than the box is
+cut at a clause boundary only beyond 300 characters. An agent-authored claim may summarise,
+translate or reorder, but only through `planning_api.revise`, which requires the evidence ids
+and a recorded transform. A caption that promises error bars over a mean-only chart is
+replaced by an explicit data-disclosure note and never by invented spread bars.
 
-**Edits stay inside their scope.** `scripts/pptx_edit.py` writes to the resolved object and
-verifies the write by reading it back and hashing image bytes. `scripts/pptx_diff.py`
-compares the object index before and after, so XML re-serialisation is not reported as a
-change and any unrelated object that changed is reported as unauthorised.
+**Numbers.** `scripts/validate.py` re-parses every number in the finished deck and requires a
+matching value and unit in the ledger, with the unit conversions in `config/defaults.json`.
+Numbers in a slide's own claims are additionally checked against the evidence *that slide
+cites*, so a value taken from a different sample or condition is flagged
+`claim_number_not_in_cited_evidence` for review. A number already present in a supplied deck
+counts as sourced by that deck.
+
+**Charts.** Every native chart in the finished deck is bound to the supplied data: category
+order and every series point are compared with the data file, a chart that matches no source
+is `chart_unbound`, and a point that differs is `chart_data_mismatch` (P0). Error bars are
+never drawn because the data file has no spread column; a text claim of error bars over a
+chart without them is reported.
+
+**Edits.** `scripts/pptx_edit.py` writes to the resolved object and verifies the write by
+reading it back and hashing image bytes. The target is resolved strictly: physical page
+numbers by default, Chinese `第N页` and `Slide N` / `Page N` accepted, body numbering only when
+the instruction says `content slide N` or `正文第 N 页`; there is no cover offset, no
+neighbouring-page fallback and no first-candidate choice. A text fragment or picture that
+appears in more than one object, or not at all on the referenced page, yields no operation and
+an explicit ambiguity. `scripts/pptx_diff.py` compares the object index before and after and
+authorises the object **and the attribute** named by the operation: a style, geometry, chart
+or table change on the authorised object is reported as
+`attribute_changed_outside_authorisation`.
+
+## What this does not guarantee
+
+- Semantic entailment is not decided mechanically: a claim is checked for provenance, not for
+  whether the sentence means what the author intended. Anything the checks cannot settle is
+  marked `needs_review` for a human.
+- Chart checks cover the plotted values, categories and error-bar claims; a caption assertion
+  that is not numeric (a trend word, a mechanism) is not verified against the series.
+- Visual checking needs a real renderer. On a host without PowerPoint COM or LibreOffice the
+  visual verdict is `BLOCKED`, and on Linux the container's renderer has not been exercised by
+  this package's tests, so an overflow check there is geometric only. Overflow and bounds come
+  from the layout engine's own metrics, not from a pixel model.
+- Language is recorded and enforced on plans, but the deterministic planner does not translate
+  a source sentence; a non-English deck is produced through `planning_api` with
+  `transform: translate` or not at all.
 
 ## Failure handling
 
@@ -79,7 +152,11 @@ change and any unrelated object that changed is reported as unauthorised.
 | No renderer (no PowerPoint COM, no LibreOffice) | Visual judgement is reported `BLOCKED`; the run cannot report `success` |
 | Renderer dies between rounds | Render runs in a child process with bounded retries; the failure is recorded, not hidden |
 | Instruction states no replacement text or image | No destructive operation is planned; the ambiguity is reported |
-| Target object cannot be resolved uniquely | No operation; ambiguity recorded, run reports the reason |
+| Referenced page has no matching object, or the hint is out of range | No operation; the deck is left untouched and the run reports `failed` with the reason |
+| More than one object matches the fragment or picture | No operation; the ambiguity is recorded rather than picking the first |
+| Native chart matches no supplied data, or a point differs | P0 `chart_unbound` / `chart_data_mismatch`; the run cannot report `success` |
+| Contract schema violated after publication | Published `result.json` re-validated, status downgraded, problems recorded |
+| Declared required field unfillable | Field null, reason recorded, status `partial` |
 | A write does not change the object | Operation reported `no_change`, never `done` |
 | Declared required field unfillable | Field null, reason recorded, status `partial` |
 | Repair does not converge | The last validated state is kept and the remaining defect is reported as P0 |
@@ -91,7 +168,8 @@ change and any unrelated object that changed is reported as unauthorised.
 - `scripts/contract_adapter.py` — case parsing, contract normalisation, result assembly.
 - `scripts/evidence_ledger.py` — PDF/table/text ingestion, locators, numbers and units.
 - `scripts/pptx_inspect.py` — template inventory and object index.
-- `scripts/slide_planner.py` — slide roles, layout scoring, sentence selection, edit planning.
+- `scripts/slide_planner.py` — slide roles, layout scoring, sentence selection, strict edit planning.
+- `scripts/planning_api.py` — agent-callable `prepare` / `revise` / `execute` planning interface.
 - `scripts/pptx_generate.py` — native generation on the template's own layouts.
 - `scripts/pptx_edit.py` — transactional object-level editing.
 - `scripts/pptx_diff.py` — semantic diff and scope report.

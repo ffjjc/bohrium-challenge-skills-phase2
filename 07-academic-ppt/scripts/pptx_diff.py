@@ -89,10 +89,15 @@ def diff_indexes(before, after):
 
 
 def classify(changes, authorised):
-    """Split observed changes into authorised and unauthorised given the operation plan."""
-    allowed = set()
+    """Split observed changes into authorised and unauthorised given the operation plan.
+
+    Authorisation is per object *and per attribute*: when the plan names the fields an
+    operation may touch (replace_text -> ["text"], replace_image -> ["image"]), any other
+    changed attribute on the same object is reported as an unauthorised change.
+    """
+    allowed = {}
     for a in authorised or []:
-        allowed.add((int(a.get("slide_index", -1)), str(a.get("shape_id"))))
+        allowed[(int(a.get("slide_index", -1)), str(a.get("shape_id")))] = set(a.get("fields") or [])
     unauthorised = []
     confirmed = []
     for slide in changes["slide_changes"]:
@@ -100,8 +105,19 @@ def classify(changes, authorised):
         if slide["layout_changed"]:
             unauthorised.append({"slide_index": idx, "what": "layout_changed"})
         for obj in slide["objects_changed"]:
-            if (idx, str(obj["shape_id"])) in allowed:
-                confirmed.append({"slide_index": idx, "shape_id": obj["shape_id"], "name": obj["name"], "fields": obj["fields"]})
+            key = (idx, str(obj["shape_id"]))
+            if key in allowed:
+                fields = obj["fields"]
+                if isinstance(fields, str):
+                    fields = [fields]
+                permit = allowed[key]
+                extra = [f for f in fields if permit and f not in permit]
+                if extra:
+                    unauthorised.append({"slide_index": idx, "what": "attribute_changed_outside_authorisation",
+                                         "name": obj["name"], "shape_id": obj["shape_id"], "fields": extra,
+                                         "authorised_fields": sorted(permit)})
+                confirmed.append({"slide_index": idx, "shape_id": obj["shape_id"], "name": obj["name"],
+                                  "fields": obj["fields"]})
             else:
                 unauthorised.append({"slide_index": idx, "what": "object_changed", "name": obj["name"],
                                      "shape_id": obj["shape_id"], "fields": obj["fields"]})

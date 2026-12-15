@@ -200,6 +200,19 @@ def _iter_runs(text_frame):
     return out
 
 
+def _chart_has_error_bars(chart):
+    """True when any plotted series carries an errBars element."""
+    try:
+        ns = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+        for plot in chart.plots:
+            for ser in plot.series:
+                if ser._element.findall(".//%serrBars" % ns):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
 def _shape_record(shape, slide_index):
     rec = {
         "shape_id": shape.shape_id,
@@ -252,6 +265,7 @@ def _shape_record(shape, slide_index):
             "categories": cats,
             "series": series,
             "has_title": bool(ch.has_title),
+            "error_bars": _chart_has_error_bars(ch),
             "data_hash": sha_bytes(json.dumps({"c": cats, "s": series}, sort_keys=True, ensure_ascii=False).encode("utf-8")),
         }
     try:

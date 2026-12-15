@@ -8,6 +8,7 @@ and is recorded as a transform.
 from __future__ import annotations
 
 import math
+import os
 import re
 
 BULLET_MAX = 140
@@ -83,13 +84,25 @@ def _math_dense(text):
 
 
 def _fit(text, limit, transforms, field):
-    """Fit a sentence to a field; an expression is kept whole rather than cut mid-formula."""
+    """Fit a sentence to a field without cutting it.
+
+    A source sentence up to MAX_SENT is kept whole; the renderer shrinks the type
+    instead. Truncation is reserved for sentences longer than MAX_SENT.
+    """
     if len(text) <= limit:
         return text
-    if _math_dense(text) and len(text) <= MAX_SENT:
+    if len(text) <= MAX_SENT:
+        transforms.append({"field": field, "op": "kept_whole_sentence", "chars": len(text), "limit": limit})
+        return text
+    if _math_dense(text):
         transforms.append({"field": field, "op": "kept_whole_because_expression", "chars": len(text),
                            "limit": limit})
         return text
+    first = split_sentences(text)[0] if split_sentences(text) else ""
+    if MIN_SENT <= len(first) <= MAX_SENT:
+        transforms.append({"field": field, "op": "first_complete_sentence_of_long_block", "from_chars": len(text),
+                           "to_chars": len(first)})
+        return first
     return _truncate(text, limit, transforms, field)
 
 
@@ -200,13 +213,15 @@ def plan_create(ledger, requirements, inventory, constraints, assets=None):
         "figure": None, "needs": {"body": False, "avoid": ["body"]},
     })
 
-    # 2. research question / motivation
+    # 2. approach / methods and 3. question: the methods sentence is resolved first so it is
+    # not consumed by the framing slide when the paper has only one of them; the question is
+    # still placed before the approach in the deck
+    m = _best_sentence(text_records, used, prefer=r"(?i)(method|we (?:used|measured|performed|prepared|characteri[sz]ed)|samples?|experimental|\u65b9\u6cd5|\u5b9e\u9a8c|\u5236\u5907)", exclude=APPROACH_EXCLUDE, require_prefer=True)
+    if m:
+        _mark(used, m["quote"])
     q = _best_sentence(text_records, used, prefer=r"(?i)(aim|objective|question|here we|we (?:report|investigate|ask)|\u76ee\u7684|\u95ee\u9898|\u6211\u4eec)", exclude=LIMITATION_CUE)
     if q:
         add(_text_slide(len(slides), "question", "Research question", q, [q], transforms, "Framing the question the deck answers.", used))
-
-    # 3. approach / methods
-    m = _best_sentence(text_records, used, prefer=r"(?i)(method|we (?:used|measured|performed|prepared|characteri[sz]ed)|samples?|experimental|\u65b9\u6cd5|\u5b9e\u9a8c|\u5236\u5907)", exclude=LIMITATION_CUE)
     if m:
         add(_text_slide(len(slides), "approach", "Approach", m, [m], transforms, "How the study was done; keep units and conditions verbatim.", used))
 
@@ -240,7 +255,8 @@ def plan_create(ledger, requirements, inventory, constraints, assets=None):
     # conclusion
     con = _best_sentence(text_records, used, prefer=r"(?i)(conclusion|in summary|we conclude|taken together|\u7ed3\u8bba|\u603b\u4e4b)",
                          prefer_section=r"(?i)(conclusion|summary|outlook|abstract)",
-                         exclude_section=r"(?i)(method|experimental|procedure|reference)")
+                         exclude_section=r"(?i)(method|experimental|procedure|reference)",
+                         avoid_math=True)
     if con:
         add(_text_slide(len(slides), "conclusion", "Take-home message", con, [con], transforms,
                         "One sentence the audience should remember.", used))
@@ -293,18 +309,42 @@ def plan_create(ledger, requirements, inventory, constraints, assets=None):
     }
 
 
-def plan_edit(case, deck_index, ledger, constraints):
-    """Resolve the edit target and produce an explicit operation plan.
+PAGE_EN_RE = re.compile(r"(?i)\b(?:slide|page)\s*(?:number\s*)?#?\s*(\d{1,3})\b")
+PAGE_CN_RE = re.compile(r"\u7b2c\s*(\d{1,3})\s*\u9875")
+BODY_MARK_RE = re.compile(r"(?i)(content\s+(?:slide|page)|body\s+(?:slide|page)|\u6b63\u6587\u7b2c|\u6b63\u6587\u9875)")
 
-    A replacement is planned only when the instruction states one explicitly (quoted
-    strings, an arrow, or "replace X with Y"). A merely descriptive instruction never
-    turns into a text overwrite; it is reported as unresolved instead.
+
+def parse_page_hint(instruction):
+    """Slide reference in the instruction, or (None, None, note).
+
+    Physical page N maps to index N-1. A body-numbered reference (explicitly marked
+    "content slide N" or the Chinese form) maps to index N, because the body starts on
+    the second physical page. Nothing else is tried: no cover offset, no neighbour page.
+    """
+    text = instruction or ""
+    m = PAGE_CN_RE.search(text) or PAGE_EN_RE.search(text)
+    if not m:
+        return None, None, "no page reference in the instruction"
+    n = int(m.group(1))
+    if BODY_MARK_RE.search(text):
+        return n, "body_numbered", "instruction numbers the body explicitly: body page %d is physical page %d (index %d)" % (n, n + 1, n)
+    return n - 1, "physical", "instruction numbers physical pages: page %d is index %d" % (n, n - 1)
+
+
+def plan_edit(case, deck_index, ledger, constraints):
+    """Resolve one authorised edit target, or state honestly that there is none.
+
+    Strict targeting:
+      * physical page numbers by default; body numbering only when the instruction says so;
+      * no cover offset, no neighbouring page, no first-candidate fallback;
+      * a text fragment or picture must resolve to exactly one object;
+      * the replacement must be exactly one stated text pair or one identified image.
+    Any absence or ambiguity produces zero operations and an explicit ambiguity record.
     """
     instruction = str(case.instruction or case.requirements.get("instruction") or case.task or "")
     ops = []
     ambiguities = []
-    m = re.search(r"(?i)(?:slide|page)\s*(\d+)", instruction)
-    slide_hint = int(m.group(1)) - 1 if m else None
+    slide_hint, hint_mode, hint_note = parse_page_hint(instruction)
 
     quoted = re.findall(r"[\"\u201c\u300c](.{2,160}?)[\"\u201d\u300d]", instruction)
     arrow = re.search(r"[\"\u201c\u300c]?(.{2,160}?)[\"\u201d\u300d]?\s*"
@@ -329,70 +369,70 @@ def plan_edit(case, deck_index, ledger, constraints):
     replacement_image = None
     if wants_image:
         figures = [p for p in (case.materials.get("figure") or []) if str(p).lower().endswith((".png", ".jpg", ".jpeg"))]
-        if figures:
+        named = [p for p in figures if os.path.basename(p).lower() in instruction.lower()]
+        if len(figures) == 1:
             replacement_image = figures[0]
+        elif len(named) == 1:
+            replacement_image = named[0]
+        elif len(figures) > 1:
+            ambiguities.append("the instruction does not identify one replacement image among %d supplied figures" % len(figures))
 
-    # resolve the target object; a hinted slide number is tried first, then the
-    # cover-offset reading (decks usually number their content slides from 1)
     slides = deck_index["slides"]
     n = len(slides)
+
+    def no_edit(reason):
+        ambiguities.append(reason)
+        return {"schema": "scislideguard/slide-plan/v1", "mode": "edit", "instruction": instruction,
+                "target": None, "operations": [], "protected_slide_masters": True,
+                "ambiguities": ambiguities,
+                "page_reference": {"mode": hint_mode, "hint_index": slide_hint, "note": hint_note},
+                "claim_policy": "edits touch only the authorised object; all other objects are protected and checked by diff"}
+
     if slide_hint is None:
-        order = list(range(n))
+        candidate_idx = list(range(n))
+    elif 0 <= slide_hint < n:
+        candidate_idx = [slide_hint]
     else:
-        order = []
-        for cand in (slide_hint, slide_hint + 1, slide_hint - 1):
-            if 0 <= cand < n and cand not in order:
-                order.append(cand)
+        return no_edit("the page reference resolves to index %d, outside the deck of %d slides; nothing was changed"
+                       % (slide_hint, n))
 
     best = None
-    used_offset = None
-    for idx in order:
-        slide = slides[idx]
-        for sh in slide["shapes"]:
-            if find_text and find_text in (sh.get("text") or ""):
-                best, used_offset = (slide, sh, "text_fragment"), idx - (slide_hint if slide_hint is not None else idx)
-                break
-        if best:
-            break
-    if best is None and wants_image:
-        for idx in order:
-            slide = slides[idx]
-            for sh in slide["shapes"]:
+    how = None
+    if find_text and candidate_idx:
+        hits = []
+        for idx in candidate_idx:
+            for sh in slides[idx]["shapes"]:
+                if find_text in (sh.get("text") or ""):
+                    hits.append((slides[idx], sh))
+        if len(hits) == 1:
+            best = (hits[0][0], hits[0][1], "text_fragment_on_target_slide")
+        elif len(hits) > 1:
+            return no_edit("the text fragment %r appears in %d objects%s; refusing to choose one"
+                           % (find_text, len(hits), " on the referenced slide" if slide_hint is not None else " across the deck"))
+    if best is None and wants_image and candidate_idx:
+        pics = []
+        for idx in candidate_idx:
+            for sh in slides[idx]["shapes"]:
                 if "PICTURE" in str(sh.get("type") or "").upper():
-                    best, used_offset = (slide, sh, "picture_on_target_slide"), idx - (slide_hint if slide_hint is not None else idx)
-                    break
-            if best:
-                break
-    if best is None and find_text:
-        for idx in order:
-            slide = slides[idx]
-            for sh in slide["shapes"]:
-                if sh.get("is_placeholder") and sh.get("placeholder_kind") == "body" and (sh.get("text") or "").strip():
-                    best, used_offset = (slide, sh, "single_body_placeholder"), idx - (slide_hint if slide_hint is not None else idx)
-                    break
-            if best:
-                break
-
+                    pics.append((slides[idx], sh))
+        if len(pics) == 1:
+            best = (pics[0][0], pics[0][1], "picture_on_target_slide")
+        elif len(pics) > 1:
+            return no_edit("%d pictures on the referenced slide; refusing to choose one" % len(pics))
     if best is None:
-        ambiguities.append("no editable object matches the instruction on the hinted slide")
-        return {"schema": "scislideguard/slide-plan/v1", "mode": "edit", "instruction": instruction,
-                "operations": [], "ambiguities": ambiguities, "protected_slide_masters": True}
+        return no_edit("no object matching the instruction exists on the referenced slide; nothing was changed")
 
     slide, shape, how = best
-
-    if replacement_image and (find_text is None or "picture" in how):
-        if find_text is None:
-            ops.append({"op": "replace_image", "slide_index": slide["index"], "shape_id": shape["shape_id"],
-                        "shape_name": shape["name"], "image": replacement_image, "resolved_by": how})
-        else:
-            ops.append({"op": "replace_text", "slide_index": slide["index"], "shape_id": shape["shape_id"],
-                        "shape_name": shape["name"], "find": find_text, "replace": replace_text, "resolved_by": how})
+    if wants_image and find_text is None:
+        if replacement_image is None:
+            return no_edit("no single replacement image could be resolved")
+        ops.append({"op": "replace_image", "slide_index": slide["index"], "shape_id": shape["shape_id"],
+                    "shape_name": shape["name"], "image": replacement_image, "resolved_by": how})
     elif find_text and replace_text:
         ops.append({"op": "replace_text", "slide_index": slide["index"], "shape_id": shape["shape_id"],
                     "shape_name": shape["name"], "find": find_text, "replace": replace_text, "resolved_by": how})
     else:
-        ambiguities.append("instruction states no explicit replacement text or replacement image; "
-                           "no destructive edit was planned")
+        return no_edit("the instruction states no explicit replacement text or replacement image; no destructive edit was planned")
 
     protected = []
     for s in deck_index["slides"]:
@@ -404,11 +444,8 @@ def plan_edit(case, deck_index, ledger, constraints):
         "mode": "edit",
         "instruction": instruction,
         "target": {"slide_index": slide["index"], "shape_id": shape["shape_id"], "shape_name": shape["name"],
-                   "resolved_by": how,
-                   "slide_hint": slide_hint,
-                   "slide_hint_offset": used_offset,
-                   "slide_hint_note": ("hint taken literally" if not used_offset else
-                                       "hint matched after allowing a cover-slide offset of %+d" % used_offset)},
+                   "resolved_by": how, "slide_hint": slide_hint, "slide_hint_offset": 0,
+                   "page_reference": {"mode": hint_mode, "note": hint_note}},
         "operations": ops,
         "protected_objects": protected,
         "protected_slide_masters": True,
@@ -450,7 +487,15 @@ def _has_unused(rec, used):
 LIMITATION_CUE = re.compile(
     r"(?i)(limitation|caveat|limited by|is limited|are limited|was limited|not controlled|not establish|"
     r"remains? unclear|further work|future work|"
-    r"cannot be excluded|statistical power|only total|were excluded|\u5c40\u9650|\u4e0d\u8db3|\u5c1a\u4e0d\u6e05\u695a)")
+    r"cannot be excluded|statistical power|only total|were excluded|"
+    r"assumes|does not apply|do not apply|not apply to|under the assumption|neglect|"
+    r"only valid|valid only|does not include|cannot capture|\u5c40\u9650|\u4e0d\u8db3|\u5c1a\u4e0d\u6e05\u695a)")
+
+ERRORBAR_CLAIM = re.compile(
+    r"(?i)(error\s*bars?|standard\s+deviation|std\.?\s*dev|\u6807\u51c6\u5dee|\u8bef\u5dee\u6761|\u00b1)")
+
+# an approach slide reports what was done; a limitation, a recommendation or a hypothesis is not that
+APPROACH_EXCLUDE = re.compile(LIMITATION_CUE.pattern[:-1] + r"|\bwould\b|\bshould\b|recommend|hypothes)")
 
 
 def _sentence_record(rec, sentence):
@@ -531,21 +576,41 @@ def _title_from_claim(rec):
 def _result_slide(index, cap, support, transforms, used=None, assets=None):
     label = cap.get("figure", {}).get("label") or cap["locator"].get("label") or "Result"
     body = (cap.get("caption_body") or "").strip()
-    claim = _truncate(body or cap["quote"], CLAIM_MAX, transforms, "claim")
+    claim = _fit(body or cap["quote"], CLAIM_MAX, transforms, "claim")
     cap_section = (cap.get("locator") or {}).get("section") or ""
     avoid = None if re.search(r"(?i)(limitation|caveat|\u5c40\u9650)", cap_section) else LIMITATION_CUE
     bullets = _bullets_from(support, transforms, 2, used, avoid)
     headline = label + (": " + body.split(".")[0].strip() if body else "")
+    figure = {"label": label, "caption": body, "evidence_id": cap["evidence_id"],
+              "redrawable": _redrawable(cap, support, assets), "use_original_image": True}
+    notes = "Present %s; state the measured quantity, its unit and the condition it holds under." % label
+    # A caption that promises error bars while the plotted data has means only must not be
+    # repeated over a mean-only chart: disclose the gap instead of inventing spread bars.
+    if figure["redrawable"] and ERRORBAR_CLAIM.search(claim):
+        asset = ((assets or {}).get(label) or {}).get("data") or {}
+        blob = str(asset).lower()
+        has_spread = any(k in blob for k in ("stdev", "std_dev", "stderr", "'std'", "err", "uncertaint", "sigma"))
+        if not has_spread:
+            claim = ("%s: native chart drawn from the supplied data file, which contains the plotted mean of each "
+                     "condition only. The source caption mentions spread, but no standard deviation is provided, "
+                     "so no error bars are drawn." % label)
+            figure["original_caption"] = body
+            figure["caption"] = claim
+            figure["error_bars"] = {"claimed_in_source_caption": True, "data_has_spread": False, "drawn": False}
+            transforms.append({"field": "claim", "op": "caption_replaced_by_data_disclosure",
+                               "reason": "source caption claims error bars; data file holds means only"})
+            notes = ("Show the mean-only native chart. Say that the caption in the paper mentions error bars but "
+                     "the data file has no standard deviation, so none are drawn.")
     return {
         "index": index, "role": "result", "title": _truncate(headline, 88, transforms, "title"),
         "claim": claim, "bullets": bullets,
         "evidence_ids": [cap["evidence_id"]] + [s["evidence_id"] for s in support],
         "source_locator": [{"evidence_id": cap["evidence_id"], "page": cap.get("page"),
                             "label": label, "bbox": cap["locator"].get("bbox")}],
-        "notes": "Present %s; state the measured quantity, its unit and the condition it holds under." % label,
-        "figure": {"label": label, "caption": body, "evidence_id": cap["evidence_id"],
-                   "redrawable": _redrawable(cap, support, assets), "use_original_image": True},
+        "notes": notes,
+        "figure": figure,
         "needs": {"body": True, "picture": True},
+        "claim_kind": ("data_disclosure" if figure.get("error_bars") else "verbatim_source"),
     }
 
 
@@ -589,7 +654,8 @@ def _support_for(cap, text_records, used, limit=3):
     return [s[6] for s in scored[:limit]]
 
 
-def _best_sentence(records, used, prefer=None, exclude=None, prefer_section=None, exclude_section=None):
+def _best_sentence(records, used, prefer=None, exclude=None, prefer_section=None, exclude_section=None,
+                   avoid_math=False, require_prefer=False):
     """Best single sentence, scored on its own length and content rather than the paragraph's."""
     best, best_score = None, -1e9
     for r in records:
@@ -600,23 +666,33 @@ def _best_sentence(records, used, prefer=None, exclude=None, prefer_section=None
             if _norm_text(s) in used:
                 continue
             score = claim_score(s, bool(r.get("values")))
+            if len(s) < 40:
+                score -= 2.0
             if _reference_like(s):
                 score -= 4.0
+            if _lead_in(s) or re.match(r"(?i)^where\b", s.strip()):
+                continue  # an announcement or a formula continuation is not a claim
+            if not re.search(r"[.!?\u3002\uff01\uff1f][\"'\u201d\u2019)]?$", s.strip()):
+                score -= 2.5  # a line broken by extraction is not a usable sentence
             if _lead_in(s):
                 score -= 2.0
             if LIMITATION_CUE.search(s):
                 score -= 1.2
             if exclude is not None and exclude.search(s):
-                # a limitation on an approach slide is the wrong narrative role; keep only as fallback
+                # a limitation or recommendation on an approach slide is the wrong narrative role
+                if require_prefer:
+                    continue
                 score -= 6.0
             if _math_dense(s):
-                score -= 0.8
+                score -= (4.0 if avoid_math else 0.8)
             if prefer_section and re.search(prefer_section, (r.get("locator") or {}).get("section") or "", re.I):
                 score += 2.5
             if exclude_section and re.search(exclude_section, (r.get("locator") or {}).get("section") or "", re.I):
                 score -= 6.0
             if prefer and re.search(prefer, s):
                 score += 3.0
+            elif require_prefer:
+                continue
             if score > best_score:
                 best, best_score = _sentence_record(r, s), score
     return best if best_score > -1e8 else None

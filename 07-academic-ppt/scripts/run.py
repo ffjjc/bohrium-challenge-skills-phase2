@@ -111,7 +111,7 @@ def _deck_numbers(deck_index):
     return out
 
 
-def run(case_path, task_md_path, work_dir, out_dir, config_path=None):
+def run(case_path, task_md_path, work_dir, out_dir, config_path=None, plan_file=None):
     cfg = load_config(config_path)
     budget = cfg.get("budget", {})
     limits = cfg.get("limits", {})
@@ -182,6 +182,8 @@ def run(case_path, task_md_path, work_dir, out_dir, config_path=None):
         assets = pptx_generate.build_assets(ledger, sum((case.materials.get(r) or [] for r in ("figure", "data")), []))
         jwrite(os.path.join(work_dir, "assets.json"), assets)
         plan = timer.stage("plan", slide_planner.plan_create, ledger, case.requirements, inventory, limits, assets)
+        if plan_file and os.path.exists(plan_file):
+            plan = _apply_agent_plan(plan, json.load(open(plan_file, encoding="utf-8")))
         jwrite(os.path.join(work_dir, "slide-plan.json"), plan)
         generation_report = timer.stage("generate", pptx_generate.generate, template_path, plan, working, assets)
         jwrite(os.path.join(work_dir, "generation-report.json"), generation_report)
@@ -206,13 +208,16 @@ def run(case_path, task_md_path, work_dir, out_dir, config_path=None):
         after_index = timer.stage("inspect%d" % rnd, pptx_inspect.inspect_deck, working)
         if before_index is not None:
             scope_report = pptx_diff.report(before_index, after_index,
-                                           authorised=[{"slide_index": o.get("slide_index"), "shape_id": o.get("shape_id")}
+                                           authorised=[{"slide_index": o.get("slide_index"), "shape_id": o.get("shape_id"),
+                                                        "fields": (["text"] if o.get("op") in ("replace_text", "set_text")
+                                                                   else ["image"] if o.get("op") == "replace_image" else [])}
                                                        for o in (plan.get("operations") or [])])
             scope_report["status"] = "PASS" if scope_report.get("clean") else "FAIL"
         validation = timer.stage("validate%d" % rnd, validate_mod.validate, working, after_index,
                                  ledger.records, conversions, render_rep, limits, claim_map, scope_report,
                                  {str(s.get("index")): s.get("role") for s in (plan.get("slides") or [])},
-                                 baseline_numbers)
+                                 baseline_numbers,
+                                 (assets if mode != "edit" else None), _claim_texts(plan))
         jwrite(os.path.join(work_dir, "validation-round%d.json" % rnd), validation)
         if validation["ok"] or rnd == max_rounds or timer.remaining() < 60:
             break
@@ -344,11 +349,64 @@ def run(case_path, task_md_path, work_dir, out_dir, config_path=None):
             result["_meta"]["run"]["downgraded_because"] = (
                 "declared required fields could not be filled: %s" % ", ".join(unfilled))
     jwrite(os.path.join(out_dir, "result.json"), result)
+    # re-validate what was actually written: the published file is the artifact a reviewer reads
+    published = json.load(open(os.path.join(out_dir, "result.json"), encoding="utf-8"))
+    post_check = contract_adapter.validate_result(published, case)
+    if not post_check["ok"]:
+        if published.get("status") == "success":
+            published["status"] = "partial"
+            status = "partial"
+            if isinstance(published.get("_meta"), dict):
+                published["_meta"].setdefault("run", {})["status"] = "partial"
+                published["_meta"]["run"]["downgraded_because"] = (
+                    "published result failed contract re-validation: %s"
+                    % ", ".join(sorted({p.get("problem") for p in post_check["problems"] if p.get("problem")})))
+        if isinstance(published.get("_meta"), dict):
+            published["_meta"].setdefault("run", {})["contract_problems"] = post_check["problems"][:20]
+        jwrite(os.path.join(out_dir, "result.json"), published)
     jwrite(os.path.join(work_dir, "contract-build.json"), {"build": build_info, "validation": result_check,
+                                                          "post_publish_validation": post_check,
                                                           "conflicts": case.conflicts})
     return {"status": status, "result_path": os.path.join(out_dir, "result.json"),
             "validation": validation["counts"], "contract": result_check,
             "wall_clock_seconds": timer.elapsed(), "stage_seconds": timer.stages}
+
+
+def _apply_agent_plan(plan, agent):
+    """Use an agent-authored plan, keeping template-derived layout and figure bindings by role."""
+    det = plan.get("slides") or []
+    slides = []
+    for i, s in enumerate(agent.get("slides") or []):
+        d = det[i] if i < len(det) else {}
+        same_role = (s.get("role") or d.get("role")) == d.get("role")
+        item = {"index": i, "role": s.get("role") or d.get("role") or "result",
+                "title": s.get("title") or d.get("title") or "Key finding",
+                "claim": s.get("claim") or "", "bullets": (s.get("bullets") or ([s["claim"]] if s.get("claim") else [])),
+                "evidence_ids": s.get("evidence_ids") or [],
+                "source_locator": d.get("source_locator") if same_role else [],
+                "notes": s.get("notes") or d.get("notes") or "",
+                "figure": d.get("figure") if (same_role and d.get("figure")) else None,
+                "needs": d.get("needs") if same_role else {"body": True},
+                "layout": d.get("layout") or (plan.get("slides") or [{}])[0].get("layout"),
+                "transform": s.get("transform") or "verbatim"}
+        slides.append(item)
+    out = dict(plan)
+    out["slides"] = slides
+    out["planned_by"] = "agent_semantic"
+    out["agent_plan_note"] = "slide text authored by an agent through planning_api.revise and validated against the ledger"
+    return out
+
+
+def _claim_texts(plan):
+    """Text of each slide's own claims, used to scope number checks to the cited evidence."""
+    out = {}
+    for s in plan.get("slides") or []:
+        parts = []
+        if s.get("claim"):
+            parts.append(str(s["claim"]))
+        parts.extend(str(b) for b in (s.get("bullets") or []))
+        out[str(s.get("index"))] = " ".join(parts)
+    return out
 
 
 def _scope_digest(scope_report):
@@ -522,8 +580,9 @@ def main(argv=None):
     ap.add_argument("--work", default="/app/work")
     ap.add_argument("--out", default="/app/output")
     ap.add_argument("--config", default=None)
+    ap.add_argument("--plan", default=None, help="agent-planned slide plan JSON (see planning_api.py)")
     args = ap.parse_args(argv)
-    summary = run(args.case, args.task_md, args.work, args.out, args.config)
+    summary = run(args.case, args.task_md, args.work, args.out, args.config, plan_file=args.plan)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
 

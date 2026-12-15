@@ -148,7 +148,8 @@ def _in_baseline(value, unit, baseline):
     return False
 
 
-def check_science(deck_index, ledger_records, conversions, claim_map=None, roles=None, baseline_numbers=None):
+def check_science(deck_index, ledger_records, conversions, claim_map=None, roles=None, baseline_numbers=None,
+                  claim_texts=None):
     roles = roles or {}
     baseline = baseline_numbers or set()
     issues = []
@@ -215,6 +216,32 @@ def check_science(deck_index, ledger_records, conversions, claim_map=None, roles
                 issues.append({"class": "science", "severity": "P1", "code": "caption_not_in_source",
                                "detail": {"slide_index": slide["index"], "label": label,
                                           "known": sorted(caps)[:12]}})
+    # numbers in a slide's claims must be present in the evidence that slide cites:
+    # a global number pool would accept a value swapped from another sample or condition
+    if claim_texts:
+        for slide in deck_index["slides"]:
+            text = claim_texts.get(str(slide["index"])) or ""
+            cited = (claim_map or {}).get(str(slide["index"])) or []
+            if not text.strip() or not cited:
+                continue
+            allowed = []
+            for ev in cited:
+                r = by_id.get(ev)
+                if r:
+                    allowed.extend({"value": v["value"], "unit": v.get("unit")} for v in r.get("values", []))
+            for item in extract_numbers(text):
+                value, unit, raw = item["value"], item["unit"], item["raw"]
+                if not unit and YEAR_RE.match(str(int(value)) if float(value).is_integer() else ""):
+                    continue
+                ok, _ = _supported(value, unit, allowed, conversions)
+                if not ok and baseline and _in_baseline(value, unit, baseline):
+                    ok = True
+                if not ok:
+                    issues.append({"class": "science", "severity": "P1",
+                                   "code": "claim_number_not_in_cited_evidence",
+                                   "detail": {"slide_index": slide["index"], "raw": raw, "citations": cited},
+                                   "note": "number is absent from the evidence this slide cites; possible swap of "
+                                           "sample, condition or object (needs_review)"})
     coverage = round(sum(1 for s in per_slide if s["citations"]) / max(len(per_slide), 1), 4)
     content_slides = [s for s in per_slide if roles.get(str(s["slide_index"])) not in ("title",)]
     content_coverage = (round(sum(1 for s in content_slides if s["citations"]) / len(content_slides), 4)
@@ -365,11 +392,83 @@ def check_visual(render_report, pptx_path, thresholds):
     }
 
 
+def check_charts(deck_index, assets, conversions):
+    """Bind every native chart point back to its source data; check error-bar honesty."""
+    issues = []
+    bound = 0
+    points = 0
+    expected = []
+    for label, asset in (assets or {}).items():
+        data = (asset or {}).get("data")
+        if isinstance(data, dict) and data.get("categories") is not None:
+            expected.append({"label": label, "categories": [str(c) for c in data["categories"]],
+                             "series": data.get("series") or []})
+    for slide in deck_index["slides"]:
+        texts = " ".join(sh.get("text") or "" for sh in slide["shapes"])
+        for sh in slide["shapes"]:
+            ch = sh.get("chart")
+            if not ch:
+                continue
+            cats = [str(c) for c in (ch.get("categories") or [])]
+            match = None
+            for exp in expected:
+                if exp["categories"] == cats:
+                    match = exp
+                    break
+            if match is None:
+                issues.append({"class": "science", "severity": "P0", "code": "chart_unbound",
+                               "detail": {"slide_index": slide["index"], "categories": cats},
+                               "note": "native chart categories do not match any supplied data source"})
+                continue
+            bound += 1
+            exp_series = match["series"]
+            act_series = ch.get("series") or []
+            for si, s in enumerate(act_series):
+                ref = exp_series[si] if si < len(exp_series) else None
+                if ref is None:
+                    issues.append({"class": "science", "severity": "P0", "code": "chart_series_unbound",
+                                   "detail": {"slide_index": slide["index"], "series_index": si}})
+                    continue
+                ref_vals = [float(v) for v in (ref.get("values") or [])]
+                act_vals = [None if v is None else float(v) for v in (s.get("values") or [])]
+                for pi, (a, b) in enumerate(zip(ref_vals, act_vals)):
+                    points += 1
+                    if b is None or abs(a - b) > 1e-9 * max(abs(a), 1.0):
+                        issues.append({"class": "science", "severity": "P0", "code": "chart_data_mismatch",
+                                       "detail": {"slide_index": slide["index"], "series": s.get("name"),
+                                                  "category": cats[pi] if pi < len(cats) else None,
+                                                  "source_value": a, "chart_value": b},
+                                       "note": "native chart point differs from the supplied data"})
+                if len(act_vals) != len(ref_vals):
+                    issues.append({"class": "science", "severity": "P0", "code": "chart_point_count_mismatch",
+                                   "detail": {"slide_index": slide["index"], "source": len(ref_vals),
+                                              "chart": len(act_vals)}})
+            claims_error_bars = re.search(r"(?i)(error\s*bars?|standard\s+deviation|\u6807\u51c6\u5dee|\u8bef\u5dee\u6761|\u00b1)", texts)
+            disclosed_absent = re.search(r"(?i)(no\s+(?:standard\s+deviation|error\s*bars?)|"
+                                         r"(?:so|therefore)\s+no\s+error\s+bars?\s+(?:are|is)\s+drawn|"
+                                         r"error\s*bars?\s+(?:are|is)\s+not\s+(?:drawn|provided))", texts)
+            drawn = bool(sh.get("chart", {}).get("error_bars"))
+            if claims_error_bars and not drawn and not disclosed_absent:
+                issues.append({"class": "science", "severity": "P1", "code": "caption_claims_error_bars_not_drawn",
+                               "detail": {"slide_index": slide["index"],
+                                          "data_has_stdev": any("stdev" in json.dumps(s, ensure_ascii=False).lower()
+                                                                or "std" in json.dumps(s, ensure_ascii=False).lower()
+                                                                for s in exp_series)},
+                               "note": "the slide text mentions error bars / spread but the chart draws none; "
+                                       "not fabricated because the supplied data has no spread column"})
+    return {"ok": not [i for i in issues if i["severity"] == "P0"], "charts_bound": bound,
+            "points_checked": points, "expected_sources": [e["label"] for e in expected], "issues": issues}
+
+
 # ---------------------------------------------------------------- driver
 def validate(pptx_path, deck_index, ledger_records, conversions, render_report, thresholds, claim_map=None,
-             scope_report=None, roles=None, baseline_numbers=None):
+             scope_report=None, roles=None, baseline_numbers=None, assets=None, claim_texts=None):
     structure = check_structure(pptx_path)
-    science = check_science(deck_index, ledger_records, conversions, claim_map, roles, baseline_numbers)
+    science = check_science(deck_index, ledger_records, conversions, claim_map, roles, baseline_numbers, claim_texts)
+    charts = check_charts(deck_index, assets, conversions)
+    science["issues"].extend(charts["issues"])
+    science["charts"] = {k: v for k, v in charts.items() if k != "issues"}
+    science["ok"] = science["ok"] and charts["ok"]
     visual = check_visual(render_report, pptx_path, thresholds)
     scope = scope_report or {"status": "NOT_RUN", "reason": "generation task: no pre-existing deck to protect"}
     issues = structure["issues"] + science["issues"] + visual.get("issues", [])

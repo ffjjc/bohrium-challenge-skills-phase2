@@ -534,14 +534,84 @@ def build_result(case, payload, extra_meta=None):
                     "contract_mode": case.contract_mode, "allow_extra": allow_extra}
 
 
+def _schema_problems(value, schema, path, problems, depth=0):
+    """Recursive JSON-Schema check: type, required, enum, nullable, additionalProperties, items."""
+    if depth > 16 or not isinstance(schema, dict):
+        return
+    t = schema.get("type")
+    types = [t] if isinstance(t, str) else (list(t) if isinstance(t, list) else [])
+    nullable = bool(schema.get("nullable")) or "null" in types
+    if value is None:
+        if types and "null" not in types and not nullable:
+            problems.append({"path": path, "problem": "null_not_allowed",
+                             "expected": types if len(types) > 1 else (types[0] if types else None)})
+        return
+    if types:
+        ok = False
+        for tt in types:
+            if tt == "object" and isinstance(value, dict):
+                ok = True
+            elif tt == "array" and isinstance(value, list):
+                ok = True
+            elif tt == "string" and isinstance(value, str):
+                ok = True
+            elif tt == "boolean" and isinstance(value, bool):
+                ok = True
+            elif tt == "integer" and isinstance(value, int) and not isinstance(value, bool):
+                ok = True
+            elif tt == "number" and isinstance(value, (int, float)) and not isinstance(value, bool):
+                ok = True
+            elif tt == "null" and value is None:
+                ok = True
+        if not ok and "null" not in types:
+            problems.append({"path": path, "problem": "type_mismatch", "expected": types,
+                             "actual": type(value).__name__})
+            return
+    if schema.get("enum") and value not in schema["enum"]:
+        problems.append({"path": path, "problem": "enum_violation", "allowed": schema["enum"]})
+    if isinstance(value, dict):
+        props = schema.get("properties") or schema.get("fields")
+        props = props if isinstance(props, dict) else {}
+        reqs = schema.get("required") if isinstance(schema.get("required"), list) else []
+        reqs = reqs or (schema.get("required_fields") if isinstance(schema.get("required_fields"), list) else [])
+        for req in reqs:
+            if isinstance(req, str) and req not in value:
+                problems.append({"path": path, "problem": "required_field_missing", "field": req})
+        for k, v in value.items():
+            if k in props:
+                _schema_problems(v, props[k] if isinstance(props[k], dict) else {}, "%s.%s" % (path, k), problems, depth + 1)
+            elif schema.get("additionalProperties") is False:
+                problems.append({"path": "%s.%s" % (path, k), "problem": "additional_property_not_allowed"})
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for i, item in enumerate(value[:50]):
+            _schema_problems(item, schema["items"], "%s[%d]" % (path, i), problems, depth + 1)
+
+
+def _contract_schema(case):
+    """The declared contract as a JSON-Schema-like object, or None when it is not a schema."""
+    raw = case.raw.get("output_contract") if isinstance(case.raw, dict) else None
+    if isinstance(raw, dict):
+        for key in ("properties", "fields", "schema", "contract", "items"):
+            sub = raw.get(key)
+            if isinstance(sub, dict) and sub and any(isinstance(v, dict) for v in sub.values()):
+                return {"type": "object", "properties": sub,
+                        "required": [r for r in (raw.get("required") or []) if isinstance(r, str)],
+                        "additionalProperties": raw.get("additionalProperties")}
+    return None
+
+
 def validate_result(result, case):
-    """Structural validation of result against the discovered contract."""
+    """Structural validation of result against the discovered contract, recursively."""
     problems = []
+    schema = _contract_schema(case)
+    if schema:
+        _schema_problems(result, schema, "$", problems)
     for spec in case.contract_fields:
         present = spec.path in result
         value = result.get(spec.path)
         if spec.required and not present:
-            problems.append({"field": spec.name, "problem": "required_field_missing"})
+            if not any(p.get("problem") == "required_field_missing" and p.get("field") == spec.path for p in problems):
+                problems.append({"field": spec.name, "problem": "required_field_missing"})
             continue
         if not present or value is None:
             continue
@@ -562,7 +632,15 @@ def validate_result(result, case):
         if not ok:
             problems.append({"field": spec.name, "problem": "type_mismatch", "expected": t, "actual": type(value).__name__})
         if spec.enum and value not in spec.enum:
-            problems.append({"field": spec.name, "problem": "enum_violation", "allowed": spec.enum})
+            if not any(p.get("problem") == "enum_violation" and p.get("path", "").endswith(spec.name) for p in problems):
+                problems.append({"field": spec.name, "problem": "enum_violation", "allowed": spec.enum})
+        if spec.sub_required:
+            nodes = value if isinstance(value, list) else [value]
+            for nd in nodes:
+                if isinstance(nd, dict):
+                    for k in spec.sub_required:
+                        if k not in nd:
+                            problems.append({"path": "$.%s.%s" % (spec.name, k), "problem": "required_field_missing", "field": k})
     if case.case_id is not None and result.get("case_id") not in (None, case.case_id):
         problems.append({"field": "case_id", "problem": "case_id_altered"})
     coverage = None
