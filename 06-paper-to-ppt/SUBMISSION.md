@@ -1,6 +1,6 @@
 # Paper2Deck 提交说明
 
-本目录是 Q06「论文转学术 PPT」的参赛 Skill 本体：`paper2deck` V1.1.1。入口为 `SKILL.md`，脚本在 `scripts/`，规则在 `references/`，示例在 `examples/`。仅依赖 Python 标准库与 poppler、Pillow、NumPy；生成 PPTX 不依赖 python-pptx。`GITHUB_URL.txt` 指向本作品的公开目录。
+本目录是 Q06「论文转学术 PPT」的参赛 Skill 本体：`paper2deck` V1.2.1。入口为 `SKILL.md`，脚本在 `scripts/`，规则在 `references/`，示例在 `examples/`。仅依赖 Python 标准库与 poppler、Pillow、NumPy；生成 PPTX 不依赖 python-pptx。`GITHUB_URL.txt` 指向本作品的公开版本目录。
 
 ## 好任务
 
@@ -23,6 +23,7 @@
 
 - 四份原合成案例与一份新合成案例（光催化产氢、新模板、改名字段契约）均重新生成真实 PPTX、真实渲染 PDF/PNG 与 result.json，科学校验 `pass`，成品反向核验按每页关联证据 `pass`，版式 `pass`。
 - 审计发现 I01–I08 均由当前代码阻止，修复前后用同一输入、同一脚本分别在 V1.0 冻结件与当前代码上复跑；J01–J05 合同缺陷与运行可靠性专项在 `Q06-V1.1.1-Regression.json` 中记录。
+- V1.2.0 修复：`semantic_review` 必须绑定当前论点文本、证据 ID 集合与限定条件，旧 supported 复核在主张/证据/条件变化后判 stale 并拒绝；成品核验按页关联证据（无关联即 P0），并解析原生表格逐格归位及经 slide rels 的真实 chart XML 系列/类别/数值；`discover_case.py` 区分对象合同与同名文件列表、区分 `template` 与 `starting_deck`；`paper2deck.py` 支持独立 `--output-dir` 并把整体 deadline 传入所有子进程；演讲备注写入 `speaking_seconds`、解释、过渡、术语与不确定性，表格增加表头底纹与单元格垂直居中。N01–N10 实际测试见 `Q06-V1.2.0-Regression.json`。
 - 既有 28 项功能测试、14 项缺陷注入、4 项消融保持通过；另增 8 项鲁棒性测试（扫描/加密/损坏 PDF、路径逃逸、固定页数、页脚压盖、result 纯净性、number 类型）。
 
 ## 适用与限制
@@ -30,3 +31,5 @@
 适用于有文本层的研究论文、有真实母版与版式的 PPTX 模板、新建或编辑既有演示稿。不适用于扫描版 PDF（不接 OCR）、需要编造数据的场合、仅做排版美化的任务。
 
 已知限制：文本溢出为估算；表格单元格为提取碎片，行列归属需在 claims 中显式写出；备注母版只通过包关系绑定；渲染依赖 LibreOffice 或 PowerPoint COM，未在官方容器验证。合成论文中的数值仅为流程验证。
+
+- V1.2.1 修复：官方评测预检指出 `assets/notesMaster.xml` 属于不支持的 Skill 资源类型；已把 notesMaster 兜底 XML 内嵌到 `scripts/deckio.py`，从候选包移除独立 `.xml` 资源（23 个文本文件），功能不变。

@@ -1,4 +1,4 @@
-# paper2deck
+﻿# paper2deck
 
 论文 PDF → 可编辑学术 PPTX。入口 `SKILL.md`；本文件只给最短上手路径与文件地图。
 
@@ -30,7 +30,7 @@ scripts/finalize_result.py   按契约组装 result.json
 scripts/win_com_render.ps1   Windows 渲染兜底
 references/                  规划、schema、修复循环
 examples/minimal-example.md  完整示例
-assets/notesMaster.xml       模板缺备注母版时的兜底部件
+（无独立 XML 资源）             备注母版兜底已内嵌到 scripts/deckio.py
 ```
 
-版本 V1.1.1（2026-12-15）。运行环境与限制见 `SUBMISSION.md`。
+版本 V1.2.1（2026-12-16）。运行环境与限制见 `SUBMISSION.md`。
